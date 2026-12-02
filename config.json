@@ -129,7 +129,7 @@
     "THUNDER_ALERT_CONFIG": {
         "enabled": false,
         "status": "source_error",
-        "generated_at": "2026-12-01T18:17:30+08:00",
+        "generated_at": "2026-12-02T11:15:06+08:00",
         "settings": {
             "default_mode": "auto",
             "speed_kmh": 50,
