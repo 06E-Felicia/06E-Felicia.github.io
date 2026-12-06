@@ -1,14 +1,14 @@
 {
   "cases": 0,
-  "incomplete": 1,
+  "incomplete": 2,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1796576116,
-    "last_scan": 1796576760,
+    "issue": 1796584812,
+    "last_scan": 1796584320,
     "last_wet": [],
     "districts": [
       "光明区",

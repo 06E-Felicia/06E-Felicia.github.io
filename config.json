@@ -120,10 +120,47 @@
     "THUNDER_ALERT_CONFIG": {
         "enabled": false,
         "status": "no_approaching_echo",
-        "generated_at": "2026-12-07T01:10:34+08:00",
+        "generated_at": "2026-12-07T03:20:12+08:00",
         "notices": [],
         "radar": {
             "coverage": {},
+            "track_types": {
+                "短时发展回波": 4
+            },
+            "vectors": [
+                {
+                    "x": 182.04,
+                    "y": 67.62,
+                    "vx": 0.2083,
+                    "vy": -0.5,
+                    "type": "短时发展回波",
+                    "speed": 35.0
+                },
+                {
+                    "x": 153.13,
+                    "y": 99.27,
+                    "vx": 0.3333,
+                    "vy": -0.5417,
+                    "type": "短时发展回波",
+                    "speed": 41.1
+                },
+                {
+                    "x": 418.21,
+                    "y": 145.34,
+                    "vx": 0.5833,
+                    "vy": -0.7083,
+                    "type": "短时发展回波",
+                    "speed": 59.3
+                },
+                {
+                    "x": 382.35,
+                    "y": 417.38,
+                    "vx": 0.4167,
+                    "vy": -0.2917,
+                    "type": "短时发展回波",
+                    "speed": 32.9
+                }
+            ],
             "core_vectors": [],
             "grid_size": 475,
             "km_pixel": 1.0777152842105269,
@@ -135,8 +172,8 @@
             ],
             "core_arrivals": {},
             "core_wet": [],
-            "image": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/20261207010619_rad_256.png",
-            "observed_at": "2026-12-07T01:06:00+08:00",
+            "image": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/20261207031220_rad_256.png",
+            "observed_at": "2026-12-07T03:12:00+08:00",
             "source_url": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/R4_GIS_server_Radar_256.kml",
             "districts": [
                 "光明区",
@@ -151,7 +188,7 @@
                 "龙岗区"
             ],
             "frame_count": 7,
-            "tracks": 0,
+            "tracks": 4,
             "wet_districts": []
         },
         "settings": {
