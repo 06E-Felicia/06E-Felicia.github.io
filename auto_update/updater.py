@@ -1,4 +1,8 @@
 import os
+import json
+from pathlib import Path
+
+VERIFICATION = Path(".github/radar-verification.json")
 
 if __package__:
     from .utils.radar_nowcast import update_verification
@@ -34,7 +38,10 @@ def main():
     )
     alert = weather_data["THUNDER_ALERT_CONFIG"]
     previous = config_service.get_value("THUNDER_ALERT_CONFIG", {})
-    alert["verification"] = update_verification(previous, alert, alert["radar"].get("districts", []))
+    if VERIFICATION.exists():
+        previous = {"verification": json.loads(VERIFICATION.read_text())}
+    totals = update_verification(previous, alert, alert["radar"].get("districts", []))
+    VERIFICATION.write_text(json.dumps(totals, ensure_ascii=False, indent=2) + "\n")
     weather_data["THUNDER_MONITOR_CONFIG"] = monitor_settings
 
     # Keep all front-end weather blocks in sync from the official Shenzhen source.

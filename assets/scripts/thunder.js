@@ -19,14 +19,6 @@ const ThunderAlerts = (() => {
     function renderStatus() {
         const element = document.getElementById("nowcast-status");
         if (!element) return;
-        const totals = config.verification, details = document.getElementById("nowcast-verification");
-        if (details) {
-            details.hidden = !totals;
-            if (totals) text("nowcast-scores", "60–120 分钟雷达回波检验 · "
-                + totals.cases + " 个完整时段，分区命中 " + totals.hits + "、空报 " + totals.false_alarms
-                + "、漏报 " + totals.misses + "。缺测跳过 " + totals.incomplete + " 个时段。"
-                + (totals.hits ? "命中样本平均到时误差约 " + Math.round(totals.absolute_error_minutes / totals.hits) + " 分钟。" : ""));
-        }
         const observed = config.radar?.observed_at, age = Date.now() - Date.parse(observed);
         if (defaultMode === "off") element.textContent = "雷达外推已关闭";
         else if (!(age >= 0 && age < 25 * 60000)) element.textContent = "雷达外推暂无新结果";

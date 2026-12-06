@@ -1,4 +1,6 @@
 """Admin workflow modes persist centrally; all I/O is isolated in mocks."""
+import tempfile
+from pathlib import Path
 import contextlib
 import io
 import json
@@ -36,7 +38,8 @@ class BackendModeTests(unittest.TestCase):
         feed = {"DATA": [{"AREA_CODE": "440400", "CATEGORY_CNNAME": "雷电",
                           "ALERT_TYPE": "2", "SEVERITY": "3", "INDENTIFIER": "isolated",
                           "PUBLISHDATE": "2026-10-13 12:00:00", "CONTENT": "test only"}]}
-        with patch.object(updater, "LoggingService", return_value=Mock()), \
+        with tempfile.TemporaryDirectory() as temp, patch.object(updater, "VERIFICATION", Path(temp)/"state.json"), \
+                patch.object(updater, "LoggingService", return_value=Mock()), \
                 patch.object(updater, "ConfigurationService", return_value=service), \
                 patch.object(updater, "fetch_shenzhen_weather", side_effect=OSError("isolated source outage")), \
                 patch("auto_update.utils.util_thunder._read_url", return_value=json.dumps(feed)), \
@@ -63,7 +66,8 @@ class BackendModeTests(unittest.TestCase):
     def test_invalid_choice_never_writes(self):
         service = Mock()
         service.get_value.return_value = {"default_mode": "auto"}
-        with patch.object(updater, "LoggingService", return_value=Mock()), \
+        with tempfile.TemporaryDirectory() as temp, patch.object(updater, "VERIFICATION", Path(temp)/"state.json"), \
+                patch.object(updater, "LoggingService", return_value=Mock()), \
                 patch.object(updater, "ConfigurationService", return_value=service), \
                 patch.dict(os.environ, {"THUNDER_MONITOR_MODE": "unknown"}):
             with self.assertRaises(ValueError):

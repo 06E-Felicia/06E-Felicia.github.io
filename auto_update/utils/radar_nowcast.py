@@ -184,6 +184,11 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
         if diagnostics is not None:
             counts = diagnostics.setdefault("track_types", {})
             counts[kind] = counts.get(kind, 0)+1
+            cy, cx = ndimage.center_of_mass(mask)
+            diagnostics.setdefault("vectors", []).append({
+                "x": round(left+cx+.5, 2), "y": round(top+cy+.5, 2),
+                "vx": round(float(velocity[0]), 4), "vy": round(float(velocity[1]), 4),
+                "type": kind, "speed": round(speed*km_pixel*60, 1)})
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
         times = np.arange(0, horizon+1, 3)
@@ -238,7 +243,9 @@ def run(now):
     grids, cores = zip(*(decode_layers(img) for img in images))
     details = {"coverage": contact_history(grids, points, districts)}
     arrivals, tracks, wet = predict(grids, minutes, points, districts, km_pixel, age, details)
-    core_arrivals, _, core_wet = predict(cores, minutes, points, districts, km_pixel, age)
+    core_details = {}
+    core_arrivals, _, core_wet = predict(cores, minutes, points, districts, km_pixel, age, core_details)
+    details.update(core_vectors=core_details.get("vectors", []), grid_size=SIZE, km_pixel=km_pixel, bounds=box)
     details.update(core_arrivals=core_arrivals, core_wet=core_wet)
     return {**details, "image": url, "observed_at": at.isoformat(), "source_url": INDEX,
             "districts": sorted(set(districts)), "frame_count": len(selected), "tracks": tracks, "wet_districts": wet}, arrivals

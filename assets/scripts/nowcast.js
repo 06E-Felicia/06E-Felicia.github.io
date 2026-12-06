@@ -1,53 +1,89 @@
 (() => {
-    const get = id => document.getElementById(id);
-    const time = value => new Intl.DateTimeFormat("zh-CN", {
-        timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-    }).format(value);
-    let snapshot, busy = false, failed = false;
-    function render() {
-        const data = snapshot || {}, radar = data.radar || {};
-        const scan = Date.parse(radar.observed_at), age = Date.now() - scan;
-        const fresh = age >= 0 && age < 25 * 60000 && data.status !== "source_error" && data.status !== "disabled";
-        get("analysis-status").textContent = data.status === "disabled" ? "后台监测已关闭"
-            : !fresh ? "暂无有效雷达分析" : "后台分析有效 · 未来两小时"
-                + (failed ? " · 刷新失败，正在显示最近快照" : "");
-        get("scan-time").textContent = Number.isFinite(scan)
-            ? "雷达观测 " + time(scan) + "（北京时间）" : "";
-        const cards = [];
-        if (fresh) for (const district of radar.districts || []) {
-            const forecasts = data.notices?.filter(n => n.district === district && !n.ongoing
-                && Date.parse(n.arrival_end) > Date.now() && Date.parse(data.valid_until) > Date.now()) || [];
-            const coverage = radar.coverage?.[district];
-            const card = document.createElement("article"), heading = document.createElement("h3"), line = document.createElement("p");
-            heading.textContent = district;
-            const facts = forecasts.map(n => n.message);
-            if (coverage) facts.push(coverage);
-            if (radar.core_wet?.includes(district)) facts.push("当前强回波核心覆盖");
-            if (radar.arrival_basis?.[district]) facts.push("轨迹：" + radar.arrival_basis[district]);
-            line.textContent = facts.join(" · ") || "暂无符合条件的移入轨迹";
-            card.dataset.active = String(facts.length > 0);
-            card.append(heading, line);
-            cards.push(card);
+    const el = id => document.getElementById(id);
+    const colors = {"资料不足":"#505964","暂无预警":"#456878","预计移入":"#d3a52c","当前覆盖":"#dc7533","强回波":"#b93e60"};
+    const svg = (tag, attrs) => {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+        return node;
+    };
+    const shapes = new Map();
+    let selected, data, busy=false, info=new Map();
+    function select(name) {
+        selected=name;
+        el("district-detail").textContent=name+" · "+(info.get(name)?.description || "资料不足");
+    }
+    async function loadMap() {
+        const response=await fetch("assets/data/vacation-shenzhen.json");
+        if (!response.ok) throw Error("地图加载失败");
+        const geometry=await response.json();
+        const project=([lon,lat])=>[(lon-113.73)*580+10,(22.88-lat)*630+40];
+        const centers={"罗湖区":[114.14,22.59],"福田区":[114.055,22.545],"南山区":[113.94,22.57],"宝安区":[113.86,22.68],"龙岗区":[114.22,22.73],"大鹏新区":[114.49,22.58],"盐田区":[114.26,22.59],"龙华区":[114.04,22.69],"坪山区":[114.36,22.70],"光明区":[113.94,22.77]};
+        for(const feature of geometry.features) for(const poly of feature.geometry.coordinates){
+            let name=feature.properties.name;
+            if(name==="龙岗区" && Math.min(...poly[0].map(p=>p[0]))>114.33) name="大鹏新区";
+            const d=poly.map(ring=>"M"+ring.map(p=>project(p).map(v=>v.toFixed(1)).join(",")).join("L")+"Z").join("");
+            const path=svg("path",{d,stroke:"#c8d5db","stroke-width":1,"fill-rule":"evenodd",fill:colors["资料不足"]});
+            path.addEventListener("click",()=>select(name));el("district-map").append(path);
+            if(!shapes.has(name))shapes.set(name,[]);
+            shapes.get(name).push(path);
         }
-        get("districts").replaceChildren(...cards);
-        const types = Object.entries(radar.track_types || {}).map(([name, count]) => name + " " + count);
-        get("motion").textContent = fresh ? "匹配轨迹：" + (types.join(" · ") || "本时次无稳定匹配") : "等待有效扫描";
-        get("signals").textContent = fresh ? (data.official_signals?.join(" · ") ||
-            (data.local_source_available ? "本次深圳数据中无相关强天气信号" : "深圳官方信号资料暂不可用")) : "";
-        const v = data.verification;
-        get("scores").textContent = v ? `完整时段 ${v.cases} · 分区命中 ${v.hits} · 空报 ${v.false_alarms} · 漏报 ${v.misses} · 缺测时段 ${v.incomplete}`
-            + (v.hits ? " · 命中平均到时误差 " + Math.round(v.absolute_error_minutes / v.hits) + " 分钟" : " · 暂无可计算到时误差的命中样本")
-            : "暂无检验记录";
+        for(const [name,center] of Object.entries(centers)){
+            const [x,y]=project(center), label=svg("text",{x,y});label.textContent=name;el("district-map").append(label);
+            const path=shapes.get(name)[0];path.setAttribute("tabindex","0");path.setAttribute("role","button");
+            path.addEventListener("focus",()=>select(name));
+            path.addEventListener("keydown",e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();select(name);}});
+        }
+        render();
     }
-    async function refresh() {
-        if (busy) return;
-        busy = true;
-        try { snapshot = (await WeatherData.load(["THUNDER_ALERT_CONFIG"])).THUNDER_ALERT_CONFIG; failed = false; }
-        catch { failed = true; }
-        finally { busy = false; render(); }
+    function drawVectors(radar) {
+        const overlay=el("vectors");overlay.replaceChildren();
+        if(!radar || !radar.km_pixel)return;
+        const size=radar.grid_size;
+        overlay.setAttribute("viewBox",`0 0 ${size} ${size}`);
+        const [west,south,east,north]=radar.bounds;
+        const defs=svg("defs",{});overlay.append(defs);
+        for(const [key,color] of [["vectors","#ffffff"],["core_vectors","#ff8ebf"]]){
+            const marker=svg("marker",{id:key+"-head",viewBox:"0 0 6 6",refX:5,refY:3,markerWidth:4,markerHeight:4,orient:"auto"});
+            marker.append(svg("path",{d:"M0 0 L6 3 L0 6 Z",fill:color}));defs.append(marker);
+            for(const t of radar[key] || []){
+                const coords={x1:t.x,y1:t.y,x2:t.x+30*t.vx,y2:t.y+30*t.vy};
+                overlay.append(svg("line",{...coords,stroke:"#142234","stroke-width":3.8}));
+                const arrow=svg("line",{...coords,stroke:color,"stroke-width":1.8,"marker-end":"url(#"+key+"-head)"});
+                const title=svg("title",{});title.textContent=t.type+" · "+t.speed+" km/h";arrow.append(title);overlay.append(arrow);
+            }
+        }
+        for(const [lon,lat,name] of [[114.06,22.55,"深圳"],[114.17,22.30,"香港"]]){
+            const x=(lon-west)/(east-west)*size,y=(north-lat)/(north-south)*size;
+            overlay.append(svg("circle",{cx:x,cy:y,r:2,fill:"white"}));
+            const label=svg("text",{x:x+3,y,fill:"white","font-size":10});label.textContent=name;overlay.append(label);
+        }
+        const length=20/radar.km_pixel;
+        overlay.append(svg("line",{x1:12,x2:12+length,y1:size-15,y2:size-15,stroke:"white","stroke-width":2}));
+        const scale=svg("text",{x:12,y:size-21,fill:"white","font-size":10});scale.textContent="40 km/h";overlay.append(scale);
     }
-    refresh();
-    setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+    function render(){
+        const radar=data?.radar || {}, at=Date.parse(radar.observed_at), age=Date.now()-at;
+        const fresh=age>=0 && age<25*60000 && !["disabled","source_error"].includes(data?.status);
+        el("analysis-status").textContent=data?.status==="disabled"?"后台监测已关闭":fresh?"未来两小时降水外推":"暂无有效雷达分析";
+        const image=el("scan"),url=radar.image;
+        if(fresh && typeof url==="string" && url.startsWith("https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/")){
+            if(image.getAttribute("src")!==url){image.hidden=false;el("scan-error").textContent="";image.src=url;}
+        }else{image.hidden=true;image.removeAttribute("src");el("scan-error").textContent="暂无有效回波图";}
+        drawVectors(fresh && !image.hidden ? radar : null);
+        el("scan-time").textContent=Number.isFinite(at)?"观测时间 "+new Date(at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+"（北京时间）":"";
+        for(const [name,paths] of shapes){
+            const notices=fresh && Date.parse(data.valid_until)>Date.now()?(data.notices||[]).filter(n=>n.district===name && Date.parse(n.arrival_end)>Date.now()):[];
+            const coverage=fresh && radar.coverage?.[name];
+            const state=!fresh || !radar.districts?.includes(name)?"资料不足":radar.core_wet?.includes(name)||notices.some(n=>n.core)?"强回波":coverage?"当前覆盖":notices.length?"预计移入":"暂无预警";
+            const description=[state,coverage,...notices.map(n=>n.message)].filter(Boolean).join(" · ");
+            info.set(name,{description});for(const p of paths){p.setAttribute("fill",colors[state]);p.setAttribute("aria-label",name+" · "+description);}
+        }
+        if(selected)select(selected);
+        el("signals").textContent=fresh?(data.official_signals||[]).join(" · "):"";
+    }
+    el("scan").onerror=()=>{el("scan").hidden=true;drawVectors(null);el("scan-error").textContent="回波图暂不可用";};
+    for(const [name,color] of Object.entries(colors)){const item=document.createElement("span"),chip=document.createElement("i");chip.style.background=color;item.append(chip,name);el("legend").append(item);}
+    async function refresh(){if(busy)return;busy=true;try{data=(await WeatherData.load(["THUNDER_ALERT_CONFIG"])).THUNDER_ALERT_CONFIG;}catch{data=null;}finally{busy=false;render();}}
+    loadMap().catch(()=>{el("district-detail").textContent="分区边界加载失败";});
+    refresh();setInterval(refresh,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
 })();
