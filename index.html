@@ -9,6 +9,7 @@
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <meta name="description" content="深中气象 - 提供深圳市最新天气实况、预报和预警信息，助您做好出行和生活安排。">
     <meta name="keywords" content="深中气象, 深圳天气, 天气预报, 天气实况, 天气预警, 台风预报, 卫星云图, 气象信息">
+<link rel="stylesheet" href="assets/styles/radar-maps.css?v=1">
 </head>
 
 <body>
@@ -40,11 +41,7 @@
                 <h2 id="thunder-title">深圳降水抵达提醒</h2>
             </div>
             <div class="alert-main-body">
-                <div class="alert-image-side thunder-image-side">
-                    <img id="thunder-img" alt="香港天文台最新降水回波图层" referrerpolicy="no-referrer">
-                    <p id="thunder-radar-status"></p>
-                    <a href="https://www.hko.gov.hk/tc/wxinfo/radars/radar.htm" target="_blank" rel="noopener">查看香港天文台雷达 ↗</a>
-                </div>
+                <div id="radar-maps"></div>
                 <div class="alert-text-side thunder-text-side">
                     <p id="thunder-message"></p>
                     <div id="thunder-evidence"></div>
@@ -94,13 +91,7 @@
         <div class="nav-menus">
             <ul class="nav-group">
                 <li><a href="index.html" class="nav-item active">今日天气</a></li>
-                <li class="dropdown">
-                    <a href="#" class="nav-item">预报</a>
-                    <div class="dropdown-menu">
-                        <a href="forecast.html">一周天气</a>
-                        <a href="https://smca.fun/#/tc_forecast?type=fnv3_attack" target="_blank">台风路径预报</a>
-                    </div>
-                </li>
+                <li><a href="forecast.html" class="nav-item">预报</a></li>
                 <li><a href="nowcast.html" class="nav-item">雷达预警</a></li>
                 <li><a href="Flightdat.html" class="nav-item">Flightdat 航班精选</a></li>
                 <li><a href="JPRail.html" class="nav-item">日本铁道pass地图</a></li>
@@ -134,7 +125,6 @@
     <div class="main-content">
         <div class="weather-mega-card">
             <div class="section forecast-side">
-                <p id="nowcast-status" class="label">正在读取雷达外推结果…</p>
                 <img id="ui-icon" class="weather-icon" src="" alt=" ">
                 <div class="temp-row">
                     <span id="ui-low" style="color:var(--temp-blue)">--</span>
@@ -179,7 +169,8 @@
 
     <script src="assets/scripts/navigation.js?v=20261022-bugfix"></script>
     <script src="assets/scripts/weather-data.js?v=20261021"></script>
-    <script src="assets/scripts/thunder.js?v=20261206-radar"></script>
+    <script src="assets/scripts/nowcast.js?v=4"></script>
+    <script src="assets/scripts/thunder.js?v=20261207-maps"></script>
     <script src="assets/scripts/script.js?v=20261022-bugfix"></script>
 
 </body>

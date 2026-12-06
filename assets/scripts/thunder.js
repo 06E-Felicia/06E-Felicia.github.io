@@ -1,6 +1,5 @@
 const ThunderAlerts = (() => {
     let config = {}, defaultMode = "auto", returnFocus = null;
-    let failedRadarImage = "";
     const modes = ["auto", "on", "off"];
     const overlay = () => document.getElementById("thunder-overlay");
     const text = (id, value) => { document.getElementById(id).textContent = value; };
@@ -15,18 +14,6 @@ const ThunderAlerts = (() => {
             && defaultMode !== "off" && config.status === "radar_nowcast" && config.enabled === true && Array.isArray(config.notices)
             && config.notices.some(n => n.district && Date.parse(n.arrival_end) > now.getTime())
             && generated <= now.getTime() && now.getTime() < expiry && now.getTime() - generated < 45 * 60000;
-    }
-    function renderStatus() {
-        const element = document.getElementById("nowcast-status");
-        if (!element) return;
-        const observed = config.radar?.observed_at, age = Date.now() - Date.parse(observed);
-        if (defaultMode === "off") element.textContent = "雷达外推已关闭";
-        else if (!(age >= 0 && age < 25 * 60000)) element.textContent = "雷达外推暂无新结果";
-        else {
-            const outcome = valid() ? (Object.keys(config.arrivals || {}).length ? "有回波预计移入" : "区内有强回波或持续降水信号") : config.status === "no_approaching_echo"
-                ? "暂无符合条件的移入轨迹" : "等待下一次分析";
-            element.textContent = formatTime(observed) + " 雷达外推 · " + outcome;
-        }
     }
     function update(value, settings = {}) {
         config = value || {};
@@ -58,31 +45,16 @@ const ThunderAlerts = (() => {
     function show() {
         if (!valid()) { hide(); return false; }
         renderNotices();
-        renderRadar();
+        RadarMaps.display(config);
         if (overlay().style.display !== "flex") returnFocus = document.activeElement;
         overlay().style.display = "flex";
         document.getElementById("thunder-close").focus();
         return true;
     }
-    function renderRadar() {
-        const image = document.getElementById("thunder-img"), radar = config.radar || {};
-        const radarAge = Date.now() - Date.parse(radar.observed_at);
-        const radarValid = typeof radar.image === "string" && radar.image.startsWith("https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/")
-            && radar.image !== failedRadarImage
-            && Number.isFinite(radarAge) && radarAge >= -300000
-            && radarAge <= 45 * 60000;
-        image.hidden = !radarValid;
-        image.onerror = () => { failedRadarImage = radar.image; image.hidden = true; text("thunder-radar-status", "雷达图片加载失败，请打开官方雷达页核验。"); };
-        if (radarValid) { if (image.src !== radar.image) image.src = radar.image; }
-        else image.removeAttribute("src");
-        text("thunder-radar-status", radarValid ? `香港天文台雷达 · ${formatTime(radar.observed_at)}（最新成功获取时次）`
-            : "最新雷达暂时不可用，请打开官方雷达页核验。");
-    }
     function refreshRadar() {
-        renderStatus();
         if (overlay().style.display === "flex" && valid()) {
             renderNotices();
-            renderRadar();
+            RadarMaps.display(config);
         }
     }
     function expire() {

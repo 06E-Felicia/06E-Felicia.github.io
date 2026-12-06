@@ -1,4 +1,4 @@
-(() => {
+const RadarMaps = (() => {
     const el = id => document.getElementById(id);
     const colors = {"资料不足":"#505964","暂无预警":"#456878","预计移入":"#d3a52c","当前覆盖":"#dc7533","强回波":"#b93e60"};
     const svg = (tag, attrs) => {
@@ -64,7 +64,9 @@
     function render(){
         const radar=data?.radar || {}, at=Date.parse(radar.observed_at), age=Date.now()-at;
         const fresh=age>=0 && age<25*60000 && !["disabled","source_error"].includes(data?.status);
-        el("analysis-status").textContent=data?.status==="disabled"?"后台监测已关闭":fresh?"未来两小时降水外推":"暂无有效雷达分析";
+        if (el("analysis-status")) el("analysis-status").textContent=data?.status==="disabled"?"后台监测已关闭":fresh?"未来两小时降水外推":"暂无有效雷达分析";
+        const [west,south,east,north]=radar.bounds || [111.68321,19.98259,116.66013,24.58614];
+        el("basemap").setAttribute("viewBox",`${west} ${-north} ${east-west} ${north-south}`);
         const image=el("scan"),url=radar.image;
         if(fresh && typeof url==="string" && url.startsWith("https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/")){
             if(image.getAttribute("src")!==url){image.hidden=false;el("scan-error").textContent="";image.src=url;}
@@ -79,11 +81,24 @@
             info.set(name,{description});for(const p of paths){p.setAttribute("fill",colors[state]);p.setAttribute("aria-label",name+" · "+description);}
         }
         if(selected)select(selected);
-        el("signals").textContent=fresh?(data.official_signals||[]).join(" · "):"";
+        if (el("signals")) el("signals").textContent=fresh?(data.official_signals||[]).join(" · "):"";
     }
+    function display(snapshot){
+        data=snapshot;
+        if(!el("scan")){
+            el("radar-maps").innerHTML=`<div class="maps">
+            <figure><h2>香港天文台雷达</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><img id="scan" hidden alt="香港天文台 256 公里降水回波"><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br>海岸线底图：Natural Earth。箭头长度为按当前速度移动 30 分钟的距离。白色为降水回波，粉色为强回波核心。</figcaption></figure>
+            <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
+        </div>`;
     el("scan").onerror=()=>{el("scan").hidden=true;drawVectors(null);el("scan-error").textContent="回波图暂不可用";};
     for(const [name,color] of Object.entries(colors)){const item=document.createElement("span"),chip=document.createElement("i");chip.style.background=color;item.append(chip,name);el("legend").append(item);}
-    async function refresh(){if(busy)return;busy=true;try{data=(await WeatherData.load(["THUNDER_ALERT_CONFIG"])).THUNDER_ALERT_CONFIG;}catch{data=null;}finally{busy=false;render();}}
-    loadMap().catch(()=>{el("district-detail").textContent="分区边界加载失败";});
-    refresh();setInterval(refresh,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
+            loadMap().catch(()=>{el("district-detail").textContent="分区边界加载失败";});
+        }
+        render();
+    }
+    async function refresh(){if(busy)return;busy=true;try{data=(await WeatherData.load(["THUNDER_ALERT_CONFIG"])).THUNDER_ALERT_CONFIG;}catch{data=null;}finally{busy=false;display(data);}}
+    if(el("analysis-status")){
+        refresh();setInterval(refresh,60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
+    }
+    return {display};
 })();

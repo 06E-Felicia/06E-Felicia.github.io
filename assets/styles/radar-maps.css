@@ -1,0 +1,16 @@
+.maps{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+        .maps figure{margin:0;min-width:0;padding:16px;background:#172a3a;color:#f6f8fa;border-radius:12px}
+        .maps h2{font-size:1.15rem;margin:0 0 12px}
+        .plot{width:100%;aspect-ratio:1;display:grid;place-items:center;background:#102131;position:relative}
+        .plot img,.plot svg{width:100%;height:100%;grid-area:1/1}
+        .plot img[hidden]{display:none}
+        .plot span{grid-area:1/1}
+        .maps figcaption{margin-top:10px;font-size:.9rem}
+        #district-map text{fill:white;stroke:#182532;stroke-width:3;paint-order:stroke;font:13px sans-serif;text-anchor:middle;pointer-events:none}
+        .legend{display:flex;gap:10px;flex-wrap:wrap}.legend i{display:inline-block;width:12px;height:12px;margin-right:4px}
+        @media(max-width:720px){.maps{grid-template-columns:1fr}}
+#thunder-overlay .alert-main-body{display:block;overflow:auto;min-height:0}
+#thunder-overlay .thunder-modal{width:min(1000px,96vw);max-height:94vh;display:flex;flex-direction:column}
+#thunder-overlay .thunder-text-side{width:auto}
+#thunder-overlay .maps{padding:10px}
+#thunder-overlay .thunder-modal{animation:none;box-sizing:border-box}

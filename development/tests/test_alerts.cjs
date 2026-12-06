@@ -33,7 +33,7 @@ function browser(iso = '2026-05-20T12:05:00+08:00', stored = null, storageBlocke
         static now() { return clock; }
     }
     const storage = new Map(stored ? [['shenzhen-thunder-mode-v1', stored]] : []);
-    const context = vm.createContext({ Date: TestDate, Intl, AbortController, setTimeout, clearTimeout, document, window: { addEventListener() {} }, console,
+    const context = vm.createContext({ RadarMaps: {display(config){ elements.set("map-snapshot", config); }}, Date: TestDate, Intl, AbortController, setTimeout, clearTimeout, document, window: { addEventListener() {} }, console,
         localStorage: {
             getItem(key) { if (storageBlocked) throw Error('blocked'); return storage.get(key); },
             setItem(key, value) { if (storageBlocked) throw Error('blocked'); storage.set(key, value); }
@@ -91,7 +91,7 @@ function browser(iso = '2026-05-20T12:05:00+08:00', stored = null, storageBlocke
     assert.equal(b.el('thunder-overlay').style.display, 'flex');
     assert.equal(b.el('alert-overlay').style.display, 'none');
     assert.equal(b.el('thunder-evidence').children[1].textContent, '预计回波到达街道代表点');
-    assert.equal(b.el('thunder-img').hidden, true);
+    assert.equal(b.el('map-snapshot').status, 'radar_nowcast');
     b.run('closeThunderAlert()');
     assert.equal(b.el('alert-overlay').style.display, 'flex');
     await b.run('refreshPageConfig()');
@@ -147,12 +147,11 @@ function browser(iso = '2026-05-20T12:05:00+08:00', stored = null, storageBlocke
     radar.context.fixture.THUNDER_ALERT_CONFIG.radar = {
         image: 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/test.PNG', observed_at: '2026-05-20T12:00:00+08:00' };
     radar.run('applyRuntimeConfig(mergeConfig(fixture))');
-    assert.equal(radar.el('thunder-img').src, 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/test.PNG');
+    assert.equal(radar.el('map-snapshot').radar.image, 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/test.PNG');
     radar.context.fixture.THUNDER_ALERT_CONFIG.radar.image = 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/new.PNG';
     radar.run('applyRuntimeConfig(mergeConfig(fixture))');
-    assert.equal(radar.el('thunder-img').src, 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/new.PNG', 'visible radar refreshes without reopening event');
-    radar.el('thunder-img').onerror();
-    assert.equal(radar.el('thunder-img').hidden, true);
+    assert.equal(radar.el('map-snapshot').radar.image, 'https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/new.PNG', 'visible radar refreshes without reopening event');
+
     assert.equal(fs.readFileSync('index.html', 'utf8').includes('thunder-control'), false);
     assert.equal(fs.readFileSync('assets/scripts/thunder.js', 'utf8').includes('localStorage'), false);
     console.log('PASS: backend-only global modes, no browser controls/overrides, popup order, precipitation evidence, expiry, freshness and radar.');
