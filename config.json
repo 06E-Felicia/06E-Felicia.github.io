@@ -120,7 +120,7 @@
     "THUNDER_ALERT_CONFIG": {
         "enabled": false,
         "status": "no_approaching_echo",
-        "generated_at": "2026-12-07T00:55:16+08:00",
+        "generated_at": "2026-12-07T01:10:34+08:00",
         "notices": [],
         "radar": {
             "coverage": {},
@@ -135,8 +135,8 @@
             ],
             "core_arrivals": {},
             "core_wet": [],
-            "image": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/20261207004819_rad_256.png",
-            "observed_at": "2026-12-07T00:48:00+08:00",
+            "image": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/20261207010619_rad_256.png",
+            "observed_at": "2026-12-07T01:06:00+08:00",
             "source_url": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/R4_GIS_server_Radar_256.kml",
             "districts": [
                 "光明区",
