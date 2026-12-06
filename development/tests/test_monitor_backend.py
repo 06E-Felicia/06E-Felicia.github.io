@@ -1,13 +1,14 @@
 """Admin workflow modes persist centrally; all I/O is isolated in mocks."""
 import contextlib
 import io
+import json
 import os
 import unittest
 from datetime import datetime
 from unittest.mock import Mock, patch
 
 from auto_update import updater
-from auto_update.utils.util_thunder import CHINA_TZ, apply_monitor_mode, build_thunder_alert
+from auto_update.utils.util_thunder import CHINA_TZ, apply_monitor_mode
 
 
 class BackendModeTests(unittest.TestCase):
@@ -20,9 +21,6 @@ class BackendModeTests(unittest.TestCase):
         ):
             settings = apply_monitor_mode(original, requested)
             self.assertEqual(settings["default_mode"], expected)
-            self.assertEqual(settings["speed_kmh"], 50)
-            self.assertEqual(settings["arrival_grace_minutes"], 30)
-            self.assertEqual(settings["max_warning_age_hours"], 6)
             self.assertEqual(original["default_mode"], "off")
         self.assertEqual(apply_monitor_mode({}, "keep")["default_mode"], "auto")
         with self.assertRaises(ValueError):
@@ -41,13 +39,15 @@ class BackendModeTests(unittest.TestCase):
         with patch.object(updater, "LoggingService", return_value=Mock()), \
                 patch.object(updater, "ConfigurationService", return_value=service), \
                 patch.object(updater, "fetch_shenzhen_weather", side_effect=OSError("isolated source outage")), \
-                patch.object(updater, "fetch_thunder_alert", side_effect=lambda settings, logger:
-                             build_thunder_alert(feed, settings, now)), \
+                patch("auto_update.utils.util_thunder._read_url", return_value=json.dumps(feed)), \
+                patch("auto_update.utils.util_thunder.china_now", return_value=now), \
+                patch("auto_update.utils.radar_nowcast.run", return_value=(
+                    {"observed_at": now.isoformat(), "wet_districts": [], "districts": ["福田区"]}, {"福田区": (64, 80, 35)})), \
                 contextlib.redirect_stdout(io.StringIO()):
             for requested, expected, enabled in (
                 ("关闭", "off", False), (None, "off", False),
                 ("开启", "on", True), (None, "on", True),
-                ("自动（3–5 月）", "auto", False), (None, "auto", False),
+                ("自动（全年）", "auto", True), (None, "auto", True),
             ):
                 with patch.dict(os.environ, {}, clear=True):
                     if requested is not None:
@@ -58,7 +58,7 @@ class BackendModeTests(unittest.TestCase):
                 self.assertEqual(data["THUNDER_ALERT_CONFIG"]["enabled"], enabled)
                 self.assertEqual(data["ALERT_CONFIG"]["enabled"], True)
                 if not enabled:
-                    self.assertEqual(data["THUNDER_ALERT_CONFIG"]["candidates"], [])
+                    self.assertEqual(data["THUNDER_ALERT_CONFIG"]["notices"], [])
 
     def test_invalid_choice_never_writes(self):
         service = Mock()

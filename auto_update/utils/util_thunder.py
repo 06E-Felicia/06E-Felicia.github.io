@@ -1,49 +1,16 @@
-"""Seasonal, conditional squall-line estimates from Guangdong official warnings.
-
-This is a longitude-projection heuristic, not radar tracking or an official forecast.
-All times are explicitly in China Standard Time, including on GitHub runners.
-"""
-
-import hashlib
+"""Year-round Shenzhen precipitation notices from local and regional bulletins."""
 import json
-import math
 import re
 from datetime import datetime, timedelta, timezone
-from html.parser import HTMLParser
-from urllib.parse import urlparse, urlencode
+from . import radar_nowcast
 from urllib.request import Request, urlopen
 
 CHINA_TZ = timezone(timedelta(hours=8))
 WARNING_URL = "https://www.gd121.cn/api/ftproot/ActiveYJ.json"
-RADAR_PAGE = "https://www.nmc.cn/publish/radar/huanan.html"
 CITIES = {
     "4417": "阳江", "4412": "肇庆", "4407": "江门", "4420": "中山",
     "4404": "珠海", "4406": "佛山", "4401": "广州", "4419": "东莞",
 }
-# Approximate city-centre reference points, deliberately shared by all districts
-# of the same city. Source latitude is not used in the longitude projection.
-CITY_CENTRES = {
-    "4417": (21.8580, 111.9820), "4412": (23.0470, 112.4650),
-    "4407": (22.5787, 113.0819), "4420": (22.5176, 113.3926),
-    "4404": (22.2710, 113.5766), "4406": (23.0215, 113.1214),
-    "4401": (23.1291, 113.2644), "4419": (23.0207, 113.7518),
-}
-THUNDER_TYPES = {"雷雨大风", "暴雨", "雷电", "雷暴", "冰雹"}
-DEFAULT_SETTINGS = {
-    "default_mode": "auto",
-    "speed_kmh": 50,
-    "target_latitude": 22.5431,
-    "target_longitude": 114.0579,
-    # Covers the farthest city's 4h16 travel + 30-minute grace without resetting ETA.
-    "max_warning_age_hours": 6,
-    "data_ttl_minutes": 45,
-    "radar_max_age_minutes": 45,
-    "arrival_grace_minutes": 30,
-    "high_confidence_distance_km": 60,
-    "medium_confidence_distance_km": 150,
-}
-
-
 def china_now():
     return datetime.now(CHINA_TZ)
 
@@ -61,33 +28,15 @@ def timestamp(value):
     return value.isoformat(timespec="seconds")
 
 
-def settings_from_config(config):
-    settings = {**DEFAULT_SETTINGS, **(config or {})}
-    for name in DEFAULT_SETTINGS:
-        if name == "default_mode":
-            if settings[name] not in {"auto", "on", "off"}:
-                raise ValueError("default_mode must be auto, on or off")
-        elif not isinstance(settings[name], (int, float)) or not math.isfinite(settings[name]):
-            raise ValueError(f"Invalid thunder setting: {name}")
-    if settings["speed_kmh"] != 50:
-        raise ValueError("The agreed estimation speed is fixed at 50 km/h")
-    if not -90 < settings["target_latitude"] < 90 or not -180 <= settings["target_longitude"] <= 180:
-        raise ValueError("Invalid target coordinates")
-    if not 0 < settings["high_confidence_distance_km"] < settings["medium_confidence_distance_km"]:
-        raise ValueError("Invalid confidence distance thresholds")
-    for key in ("max_warning_age_hours", "data_ttl_minutes", "radar_max_age_minutes", "arrival_grace_minutes"):
-        if settings[key] <= 0:
-            raise ValueError(f"{key} must be positive")
-    return settings
-
-
 def apply_monitor_mode(config, requested="keep"):
     """GitHub's admin-only workflow input; scheduled runs preserve the last mode."""
-    aliases = {"保持当前设置": "keep", "自动（3–5 月）": "auto", "开启": "on", "关闭": "off"}
+    aliases = {"保持当前设置": "keep", "自动（全年）": "auto", "自动（3–5 月）": "auto", "开启": "on", "关闭": "off"}
     requested = aliases.get(requested, requested)
     if requested not in {"keep", "auto", "on", "off"}:
         raise ValueError("Unknown backend monitor mode")
-    settings = settings_from_config(config)
+    settings = {"default_mode": (config or {}).get("default_mode", "auto")}
+    if settings["default_mode"] not in {"auto", "on", "off"}:
+        raise ValueError("Invalid saved monitor mode")
     if requested != "keep":
         settings["default_mode"] = requested
     return settings
@@ -102,172 +51,128 @@ def _read_url(url):
         return response.read().decode("utf-8-sig")
 
 
-class RadarParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.image = ""
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if tag == "img" and attrs.get("id") == "imgpath":
-            self.image = attrs.get("src", "")
+def mentions_precipitation(text):
+    # Evaluate clauses separately so “上午无雨，夜间有阵雨” is retained.
+    for clause in re.split(r"[，,。；;、]", str(text or "")):
+        positive = re.sub(r"(?:无|没有|未见|不出现|不下|暂无)(?:明显|显著)?(?:降水|降?[雨雪雹霰]+|冰粒|冰晶)", "", clause)
+        if re.search(r"降水|[雨雪雹霰]|冰粒|冰晶", positive):
+            return True
+    return False
 
 
-def parse_radar_page(html, now, max_age_minutes=45):
-    parser = RadarParser()
-    parser.feed(html)
-    url = parser.image.replace("http://", "https://", 1)
-    # The official image ID contains UTC time, while the page label uses UTC+8.
-    match = re.search(r"_PI_(\d{14})\d*\.PNG", url, re.IGNORECASE)
-    if urlparse(url).hostname != "image.nmc.cn" or not match or "_ASCN_" not in url:
-        raise ValueError("Latest South China radar image not found on the official page")
-    observed = datetime.strptime(match.group(1), "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).astimezone(CHINA_TZ)
-    age = (now - observed).total_seconds() / 60
-    if not -5 <= age <= max_age_minutes:
-        raise ValueError("South China radar image is stale or dated in the future")
-    return {"image": url, "observed_at": timestamp(observed), "source_url": RADAR_PAGE}
+def recent(value, now, lifetime):
+    try:
+        start = parse_time(value)
+    except (ValueError, TypeError):
+        return None
+    return start + lifetime if start <= now < start + lifetime else None
 
 
-def projected_distance_km(source_longitude, target_latitude, target_longitude):
-    """Eastward distance along the target latitude from a N-S projected line."""
-    return max(0.0, 6371.0088 * math.cos(math.radians(target_latitude)) * math.radians(target_longitude - source_longitude))
+def local_notices(weather, now):
+    notices = []
+    live = weather.get("LIVE_DATA", {})
+    expiry = recent(live.get("time"), now, timedelta(hours=1))
+    amount = re.fullmatch(r"(\d+(?:\.\d+)?)mm", str(live.get("r_1h", "")))
+    if expiry and amount and float(amount[1]) > 0:
+        notices.append(("深圳降水实况", f"{live['time']} 近一小时降水量 {amount[0]}",
+                        expiry, f"实况-{now.date()}"))
+    # The evening issue often rolls the daily table forward to tomorrow.
+    short = weather.get("SHORT_FORECAST", {})
+    expiry = recent(short.get("published_at"), now, timedelta(hours=24))
+    if expiry and mentions_precipitation(short.get("weather")):
+        wording = f"{short['published_at']} 发布 · {short.get('period', '')} {short['weather']}"
+        notices.append(("深圳短期降水预报", wording, expiry, wording))
+        return notices
+    for day in weather.get("FORECAST", []):
+        expiry = recent(day.get("published_at"), now, timedelta(hours=36))
+        if expiry and day.get("valid_date") == now.date().isoformat() and mentions_precipitation(day.get("weather")):
+            midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            notices.append(("深圳今日降水预报", day["weather"], min(expiry, midnight),
+                            f"预报-{now.date()}-{day['weather']}"))
+    return notices
 
 
-def estimate_warning(row, settings, now):
-    published = parse_time(row.get("PUBLISHDATE"))
-    city_code = str(row["AREA_CODE"])[:4]
-    latitude, longitude = CITY_CENTRES[city_code]
-    if longitude > settings["target_longitude"]:
-        return None, "east_of_target"
-    distance = projected_distance_km(longitude, settings["target_latitude"], settings["target_longitude"])
-    travel_minutes = int(distance / 50 * 60 + 0.5)
-    arrival = published + timedelta(minutes=travel_minutes)
-    expires = arrival + timedelta(minutes=settings["arrival_grace_minutes"])
-    if expires <= now:
-        return None, "elapsed_window"
-    confidence = ("较高" if distance <= settings["high_confidence_distance_km"] else
-                  "中等" if distance <= settings["medium_confidence_distance_km"] else "较低")
-    city = CITIES[city_code]
-    return {
-        "id": str(row.get("INDENTIFIER") or row.get("ID") or ""),
-        "city": city,
-        "district": str(row.get("DISTRICTS_NAME") or city),
-        "type": row["CATEGORY_CNNAME"],
-        "title": str(row.get("TITLE") or ""),
-        "message": str(row.get("CONTENT") or ""),
-        "published_at": timestamp(published),
-        "source_url": "https://www.gd121.cn/yj/content.shtml?" + urlencode({
-            "code": str(row.get("INDENTIFIER") or ""), "city": str(row["AREA_CODE"])[:4],
-        }),
-        "distance_km": round(distance, 1),
-        "source_latitude": latitude,
-        "source_longitude": longitude,
-        "coordinate_basis": "城市中心近似坐标沿经线投影",
-        "travel_minutes": travel_minutes,
-        "estimated_arrival": timestamp(arrival),
-        "expires_at": timestamp(expires),
-        "confidence": confidence,
-    }, None
-
-
-def build_thunder_alert(feed, settings, now):
-    settings = settings_from_config(settings)
-    now = now.astimezone(CHINA_TZ)
-    result = {
-        "enabled": False, "status": "outside_season", "generated_at": timestamp(now),
-        "valid_until": timestamp(now + timedelta(minutes=settings["data_ttl_minutes"])),
-        "title": "上游雷暴抵达估测（非官方预警）",
-        "source_url": WARNING_URL, "method": "city_centre_meridian_projection_50kmh",
-        "settings": settings, "candidates": [], "audit": {}, "radar": {},
-    }
-    if not isinstance(feed, dict) or not isinstance(feed.get("DATA"), list):
-        raise ValueError("Official warning feed has no DATA array")
-
-    audit = {"source_rows": len(feed["DATA"]), "outside_region_or_type": 0,
-             "invalid_time": 0, "superseded": 0, "cancelled": 0, "stale": 0,
-             "future": 0, "east_of_target": 0, "elapsed_window": 0}
+def regional_notices(feed, now):
+    rows = feed["DATA"]
+    if not isinstance(rows, list):
+        raise ValueError("Missing regional warning records")
     latest = {}
-    for row in feed["DATA"]:
-        if not isinstance(row, dict):
-            raise ValueError("Malformed official warning record")
-        area = str(row.get("AREA_CODE") or "")
-        if area[:4] not in CITIES or row.get("CATEGORY_CNNAME") not in THUNDER_TYPES or str(row.get("ALERT_TYPE")) != "2":
-            audit["outside_region_or_type"] += 1
+    for row in rows:
+        area = str(row.get("AREA_CODE", ""))
+        kind = str(row.get("CATEGORY_CNNAME", ""))
+        if area[:4] not in CITIES or str(row.get("ALERT_TYPE")) != "2":
             continue
-        try:
-            published = parse_time(row.get("PUBLISHDATE"))
-        except (ValueError, TypeError):
-            audit["invalid_time"] += 1
+        if not mentions_precipitation(kind) and kind not in {"雷暴", "雷电"}:
             continue
-        if published > now:
-            audit["future"] += 1
-            continue
-        key = (area, row["CATEGORY_CNNAME"])
-        if key in latest:
-            audit["superseded"] += 1
-        # A newer cancellation supersedes the earlier signal in the same region.
-        if key not in latest or published >= latest[key][0]:
-            latest[key] = (published, row)
-    for published, row in latest.values():
-        if str(row.get("SEVERITY")) == "6" or "解除" in str(row.get("TITLE") or ""):
-            audit["cancelled"] += 1
-            continue
-        if now - published > timedelta(hours=settings["max_warning_age_hours"]):
-            audit["stale"] += 1
-            continue
-        candidate, reason = estimate_warning(row, settings, now)
-        if reason:
-            audit[reason] += 1
-        else:
-            result["candidates"].append(candidate)
-    # Closest CITY first, then its newest active signal, not the newest province-wide.
-    result["candidates"].sort(key=lambda item: (
-        item["distance_km"], -parse_time(item["published_at"]).timestamp(), item["id"]
-    ))
-    result["audit"] = audit
-    active_mode = settings["default_mode"] == "on" or (settings["default_mode"] == "auto" and 3 <= now.month <= 5)
-    result["enabled"] = bool(result["candidates"]) and active_mode
-    result["status"] = ("disabled" if settings["default_mode"] == "off" else
-                        "outside_season" if not active_mode else
-                        "estimated_risk" if result["candidates"] else "no_recent_candidate")
-    # Do not publish actionable candidates while centrally disabled. This also
-    # prevents older cached front-end code from reviving them with a local switch.
-    audit["valid_candidates"] = len(result["candidates"])
-    if not active_mode:
-        result["candidates"] = []
-    if result["candidates"]:
-        primary = result["candidates"][0]
-        result["valid_until"] = timestamp(min(parse_time(result["valid_until"]), parse_time(primary["expires_at"])))
-        # Farther cities' later warnings must not reset/reopen the primary event.
-        identity = f"{primary['id']}:{primary['published_at']}:{primary['source_longitude']}"
-        identity += json.dumps(settings, sort_keys=True)
-        result["event_id"] = hashlib.sha256(identity.encode()).hexdigest()[:20]
-    return result
+        expiry = recent(row.get("PUBLISHDATE"), now, timedelta(hours=6))
+        if expiry:
+            cancelled = str(row.get("SEVERITY")) == "6" or "解除" in str(row.get("TITLE"))
+            key = area, kind
+            if key not in latest or (expiry, cancelled) >= latest[key][:2]:
+                latest[key] = expiry, cancelled, row
+    notices = []
+    for (area, kind), (expiry, cancelled, row) in sorted(latest.items()):
+        if not cancelled:
+            place = row.get("DISTRICTS_NAME") or CITIES[area[:4]]
+            notices.append((f"{place} · {kind}预警", f"{row['PUBLISHDATE']} {row.get('CONTENT', '')}",
+                            expiry, f"{area}-{kind}-{row['PUBLISHDATE']}"))
+    return notices
 
 
-def fetch_thunder_alert(config, logger, now=None):
+def fetch_thunder_alert(config, logger, weather=None, now=None):
     now = (now or china_now()).astimezone(CHINA_TZ)
+    result = {"enabled": False, "status": "disabled", "generated_at": timestamp(now),
+              "notices": [], "radar": {}, "settings": config}
+    if config["default_mode"] == "off":
+        return result
     try:
-        settings = settings_from_config(config)
-    except (ValueError, TypeError) as error:
-        logger.log_error("thunder.settings", str(error))
-        return {"enabled": False, "status": "source_error", "generated_at": timestamp(now),
-                "settings": DEFAULT_SETTINGS.copy(), "candidates": [], "radar": {}}
-    # Backend ON is allowed all year; OFF/auto outside season publish no candidates.
-    try:
-        feed = json.loads(_read_url(WARNING_URL))
-        result = build_thunder_alert(feed, settings, now)
+        radar, arrivals = radar_nowcast.run(now)
     except Exception as error:
-        logger.log_error("thunder.warning_feed", str(error))
-        return {
-            "enabled": False, "status": "source_error", "generated_at": timestamp(now),
-            "settings": settings, "candidates": [], "radar": {},
-        }
-    if result["candidates"]:
-        try:
-            result["radar"] = parse_radar_page(_read_url(RADAR_PAGE), now, settings["radar_max_age_minutes"])
-        except Exception as error:
-            logger.log_error("thunder.radar", str(error))
-            result["radar"] = {"image": "", "status": "unavailable", "source_url": RADAR_PAGE}
-    print("雷暴估测核验:", json.dumps(result, ensure_ascii=False))
+        logger.log_error("precipitation.radar", str(error))
+        result["status"] = "source_error"
+        return result
+    result.update(radar=radar, status="no_approaching_echo")
+    result["local_source_available"] = isinstance((weather or {}).get("WARNINGS"), list)
+    result["official_signals"] = [w["title"] for w in (weather or {}).get("WARNINGS", [])
+                                  if w.get("title") and w.get("type") in {"台风", "暴雨", "雷雨大风", "冰雹", "雷电"}]
+    ongoing = {d: state for d, state in radar.get("coverage", {}).items()
+               if state in {"持续覆盖", "回波再次覆盖"}}
+    cores = radar.get("core_arrivals", {})
+    if not arrivals and not ongoing and not cores and not radar.get("core_wet"):
+        return result
+    # Bulletin text can provide context only after a radar track reaches Shenzhen.
+    notices = []
+    for district, (early, late, speed) in sorted(arrivals.items(), key=lambda item: item[1]):
+        start = now + timedelta(minutes=early)
+        end = now + timedelta(minutes=late)
+        label = "提前一小时以上" if early >= 60 else "临近"
+        notices.append({"title": f"{district} · {label}降水提醒", "district": district,
+                        "arrival_start": timestamp(start), "arrival_end": timestamp(end),
+                        "message": f"预计 {start:%H:%M}–{end:%H:%M} 回波到达区内代表点，"
+                                   f"距本次分析 {early}–{late} 分钟，估计移速 {speed} km/h。"})
+    for district, (early, late, speed) in sorted(cores.items()):
+        start, end = now + timedelta(minutes=early), now + timedelta(minutes=late)
+        notices.append({"title": f"{district} · 强回波核心移入", "district": district, "core": True,
+                        "arrival_start": timestamp(start), "arrival_end": timestamp(end),
+                        "message": f"强色阶回波预计 {start:%H:%M}–{end:%H:%M} 移入，估计移速 {speed} km/h。"})
+    for district in radar.get("core_wet", []):
+        notices.append({"title": f"{district} · 强回波核心覆盖", "district": district, "ongoing": True,
+                        "arrival_end": timestamp(parse_time(radar["observed_at"]) + timedelta(minutes=25)),
+                        "message": "最新扫描中，区内代表点已被强色阶回波覆盖。"})
+    for district, state in sorted(ongoing.items()):
+        notices.append({"title": f"{district} · {state}", "district": district, "ongoing": True,
+                        "arrival_end": timestamp(parse_time(radar["observed_at"]) + timedelta(minutes=25)),
+                        "message": "同一代表点连续七个扫描时次出现回波。" if state == "持续覆盖"
+                                   else "同一代表点先后出现两段回波，中间至少两次扫描出现间歇。"})
+    try:
+        context = regional_notices(json.loads(_read_url(WARNING_URL)), now)
+    except Exception as error:
+        logger.log_error("precipitation.regional_feed", str(error))
+        context = []
+    for title, message, _, _ in local_notices(weather or {}, now) + context:
+        notices.append({"title": f"背景 · {title}", "message": message})
+    expires = min(parse_time(radar["observed_at"]) + timedelta(minutes=25),
+                  max(parse_time(n["arrival_end"]) for n in notices if n.get("district")))
+    result.update(enabled=True, status="radar_nowcast", valid_until=timestamp(expires),
+                  arrivals=arrivals, event_id="radar-" + "-".join(sorted(arrivals)) + "|" + "-".join(sorted(ongoing)) + "|" + "-".join(sorted(cores)) + "|" + "-".join(radar.get("core_wet", [])), notices=notices)
     return result

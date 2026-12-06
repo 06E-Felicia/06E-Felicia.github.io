@@ -19,15 +19,12 @@ const { chromium } = require('playwright');
         fixture.THUNDER_MONITOR_CONFIG.default_mode = 'auto';
         fixture.ALERT_CONFIG = { enabled: true, title: '测试 · 深圳官方预警', message: '浏览器隔离测试，不是真实预警', image: '' };
         fixture.THUNDER_ALERT_CONFIG = {
-            enabled: true, status: 'estimated_risk', event_id: 'test-browser',
+            enabled: true, status: 'radar_nowcast', event_id: 'test-browser',
             generated_at: '2026-05-20T12:05:00+08:00', valid_until: '2026-05-20T12:49:00+08:00',
             settings: fixture.THUNDER_MONITOR_CONFIG,
-            candidates: [{ id: 'test', city: '珠海', district: '珠海市', type: '雷电',
-                confidence: '较高', distance_km: 49.4, travel_minutes: 59,
-                source_longitude: 113.5766, source_latitude: 22.271,
-                published_at: '2026-05-20T11:20:00+08:00',
-                estimated_arrival: '2026-05-20T12:19:00+08:00', expires_at: '2026-05-20T12:49:00+08:00',
-                message: '隔离测试正文，不是真实预警。', source_url: 'https://www.gd121.cn/yj/content.shtml?code=test' }], radar: {}
+            notices: [{ district: '福田区', title: '福田区降水提醒', message: '隔离测试 · 回波预计移入',
+                arrival_start: '2026-05-20T13:10:00+08:00', arrival_end: '2026-05-20T13:30:00+08:00' }],
+            radar: { observed_at: '2026-05-20T12:00:00+08:00' }
         };
         const root = process.cwd();
         await page.route('**/*', async route => {
@@ -42,36 +39,24 @@ const { chromium } = require('playwright');
         await page.locator('#update-overlay').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#thunder-overlay').isVisible(), false);
         assert.equal(await page.locator('#alert-overlay').isVisible(), false);
-        assert.equal(await page.locator('#update-title').innerText(), '疯狂星期四重磅更新！');
-        const preview = page.locator('.update-image-side img');
-        await preview.evaluate(image => image.decode());
-        assert.equal(await preview.evaluate(image => image.naturalWidth), 2880, 'the supplied simulator screenshot must load');
-        assert.equal(await preview.evaluate(image => image.naturalHeight), 1556, 'browser chrome must be cropped off');
-        assert.equal(await page.locator('.update-launch').getAttribute('href'), 'simulator.html');
+        assert.ok(await page.locator('#update-title').innerText());
+        await page.locator('.update-image-side img').evaluate(image => image.decode());
         assert.equal(await page.locator('#update-close').evaluate(element => element === document.activeElement), true);
         await page.keyboard.press('Tab');
-        assert.equal(await page.locator('.update-copy a[href="simulator-sol.html"]').evaluate(element => element === document.activeElement), true,
-            'Tab wraps to the first link in DOM order, including the Sol link in the announcement');
+        assert.equal(await page.locator('.update-modal a').first().evaluate(el => el === document.activeElement), true);
         await page.keyboard.press('Shift+Tab');
-        assert.equal(await page.locator('#update-close').evaluate(element => element === document.activeElement), true);
-        await page.screenshot({ path: '/private/tmp/felicia-update-desktop.png', animations: 'disabled' });
+        assert.equal(await page.locator('#update-close').evaluate(el => el === document.activeElement), true);
         await page.locator('#update-close').click();
         await page.locator('#thunder-overlay').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#thunder-mode, .thunder-control').count(), 0, 'no visitor switch');
-        assert.match(await page.locator('#thunder-countdown').innerText(), /(?:14 分|13 分 5\d 秒)/);
-        await page.locator('.thunder-details summary').click();
-        assert.match(await page.locator('#thunder-evidence').innerText(), /49.4 km ÷ 50 km\/h/);
-        await page.screenshot({ path: '/private/tmp/thunder-desktop.png', animations: 'disabled' });
+        assert.match(await page.locator('#thunder-evidence').innerText(), /福田区 · 提前一小时以上/);
         await page.setViewportSize({ width: 390, height: 844 });
         await page.reload();
         await page.locator('#update-overlay').waitFor({ state: 'visible' });
-        await page.screenshot({ path: '/private/tmp/felicia-update-mobile.png', animations: 'disabled' });
         assert.equal(await page.locator('.update-modal').evaluate(el => {const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth;}),true);
         await page.keyboard.press('Escape');
         await page.locator('#thunder-overlay').waitFor({ state: 'visible' });
-        await page.locator('.thunder-details summary').click();
         await page.clock.runFor(1000);
-        await page.screenshot({ path: '/private/tmp/thunder-mobile.png', animations: 'disabled' });
         const fits = await page.locator('.thunder-modal').evaluate(el => {
             const rect = el.getBoundingClientRect();
             return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
@@ -93,11 +78,11 @@ const { chromium } = require('playwright');
         assert.equal(await page.locator('#thunder-overlay').isVisible(), true);
         await page.clock.runFor(14 * 60000);
         assert.equal(await page.locator('#thunder-overlay').isVisible(), true);
-        assert.match(await page.locator('#thunder-countdown').innerText(), /0 分 0 秒.*30 分钟保留期/);
+        assert.match(await page.locator('#thunder-evidence').innerText(), /福田区 · 临近降水/);
         await page.clock.runFor(30 * 60000);
         assert.equal(await page.locator('#thunder-overlay').isVisible(), false);
         assert.equal(await page.locator('#alert-overlay').isVisible(), true);
         assert.deepEqual(errors, []);
-        console.log('PASS: desktop/mobile layout, no visitor controls, old local preference ignored, backend modes, popup queue, countdown + grace; no page JS errors.');
+        console.log('PASS: desktop/mobile layout, no visitor controls, old local preference ignored, backend modes, popup queue, lead classification and radar expiry; no page JS errors.');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

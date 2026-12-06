@@ -85,6 +85,7 @@ def _normalise_forecast(data):
 
         forecasts.append({
             "date": date_label,
+            "valid_date": raw_date,
             "weekday": weekday,
             "weather": day.get("report", "暂无预报"),
             "low": _temperature(day.get("minT")),
@@ -141,6 +142,11 @@ def _build_payload(forecast_data, live_data, alarm_data):
             "bg": "assets/images/background.jpg",
         },
         "FORECAST": forecasts,
+        "SHORT_FORECAST": {
+            "weather": _short_weather(today.get("report")),
+            "period": today.get("timeDesc") or today.get("timeTitle") or "",
+            "published_at": today.get("pubTime") or "",
+        },
         "WARNINGS": warnings,
         "ALERT_CONFIG": {
             "enabled": bool(primary_warning),

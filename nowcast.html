@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>雷达预警｜深中气象</title>
+    <meta name="description" content="深圳分区雷达外推、持续降水监测与官方强天气信号。">
+    <link rel="stylesheet" href="assets/styles/style.css?v=4.1.3">
+    <link rel="icon" href="favicon.ico" type="image/x-icon">
+    <style>
+        .page-content section { margin-block: 2rem }
+        .district-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px }
+        .district-grid article { padding:1rem;border:1px solid #7894a955;border-radius:10px }
+        .district-grid article[data-active="true"] {border-left:4px solid #e39841}
+        .district-grid h3,.district-grid p {margin:.25rem 0}
+    </style>
+</head>
+<body class="page-body">
+    <nav class="nav-bar">
+        <div class="nav-logo-wrapper">
+            <a class="nav-logo" href="index.html" aria-label="返回首页"><img src="assets/images/profile_photo.jpg" alt="深中气象"></a>
+        </div>
+        <div class="nav-menus">
+            <ul class="nav-group">
+                <li><a href="index.html" class="nav-item">今日天气</a></li>
+                <li><a href="forecast.html" class="nav-item">一周预报</a></li>
+                <li><a href="warnings.html" class="nav-item">预警</a></li>
+                <li><a href="nowcast.html" class="nav-item active">雷达预警</a></li>
+                <li class="dropdown"><a href="#" class="nav-item">StormSim</a><div class="dropdown-menu"><a href="simulator.html">StormSim 2.5 Astra</a><a href="simulator-sol.html">StormSim 2.5 Sol</a></div></li>
+            </ul>
+            <ul class="nav-group">
+                <li><a href="https://weather.sz.gov.cn/qixiangfuwu/yujingfuwu/tufashijianyujing/index.html" class="nav-item" target="_blank" rel="noopener">官方预警</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main class="page-content">
+        <section class="page-heading">
+            <h1>深圳雷达预警</h1>
+            <p id="analysis-status" class="page-subtitle" role="status">正在读取后台分析…</p>
+        </section>
+        <section><h2>分区监测</h2>
+            <p id="scan-time"></p>
+            <div id="districts" class="district-grid"></div>
+        </section>
+        <section><h2>回波与强天气信号</h2><p id="motion"></p><p id="signals"></p></section>
+        <section><h2>提前一小时检验</h2><p id="scores"></p></section>
+        <p class="source-note">香港天文台 256 公里雷达 · 深圳 74 个街道代表点。抵达窗口指高空回波首次覆盖，局地新生、消散及地面风雹仍有不确定性。
+        <a href="https://www.hko.gov.hk/tc/wxinfo/radars/radar.htm">查看雷达原图</a> · <a href="warnings.html">深圳官方预警</a> · <a href="https://github.com/06E-Felicia/06E-Felicia.github.io/actions/workflows/update.yml">GitHub 后台运行记录</a></p>
+    </main>
+    <script src="assets/scripts/navigation.js?v=20261022-bugfix"></script>
+    <script src="assets/scripts/weather-data.js?v=20261021"></script>
+    <script src="assets/scripts/nowcast.js?v=1"></script>
+</body>
+</html>

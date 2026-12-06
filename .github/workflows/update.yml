@@ -17,20 +17,19 @@ on:
     types: [completed]
     branches: [main]
   schedule:
-    # 北京时间 3–5 月每 10 分钟；其他月份每 30 分钟（供手动开启使用）。
+    # 全年每 10 分钟更新。
     # 错开整点高峰，GitHub 调度仍可能延迟。
     - cron: '7,17,27,37,47,57 * * * *'
-    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       monitor_mode:
-        description: '全站上游雷暴监测模式（仅管理员控制；深圳官方预警不受影响）'
+        description: '全站降水监测模式（仅管理员控制；深圳官方预警不受影响）'
         type: choice
         required: true
         default: '保持当前设置'
         options:
           - '保持当前设置'
-          - '自动（3–5 月）'
+          - '自动（全年）'
           - '开启'
           - '关闭'
 
@@ -60,11 +59,10 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
     steps:
-      - name: 检查季节更新频率
+      - name: 检查发布触发条件
         id: frequency
         env:
           EVENT_NAME: ${{ github.event_name }}
-          EVENT_SCHEDULE: ${{ github.event.schedule }}
           SOURCE_RUN_URL: ${{ github.event.workflow_run.html_url }}
           SOURCE_WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           GH_REPOSITORY: ${{ github.repository }}
@@ -72,11 +70,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
-          from datetime import datetime, timedelta, timezone
-          month = datetime.now(timezone(timedelta(hours=8))).month
-          seasonal = 3 <= month <= 5
-          fast = os.environ.get("EVENT_SCHEDULE") == "7,17,27,37,47,57 * * * *"
-          run = os.environ["EVENT_NAME"] != "schedule" or fast == seasonal
+          run = True
           # A freshness-only flight wake-up did not save data. Do not republish
           # the whole weather site for every skipped ten-minute check.
           if os.environ["EVENT_NAME"] == "workflow_run":
@@ -111,6 +105,8 @@ jobs:
       - name: 验证估测规则与弹窗逻辑
         if: steps.frequency.outputs.run == 'true'
         run: |
+          python -m pip install -r auto_update/requirements-radar.txt
+          python -B -m unittest discover -s development/tests -p 'test_radar_nowcast.py' -v
           python -B -m unittest discover -s development/tests -p 'test_thunder.py' -v
           python -B -m unittest discover -s development/tests -p 'test_monitor_backend.py' -v
           node development/tests/test_alerts.cjs
@@ -132,9 +128,9 @@ jobs:
           with open("config.json", encoding="utf-8") as source:
               config = json.load(source)
           mode = config["THUNDER_MONITOR_CONFIG"]["default_mode"]
-          labels = {"auto": "自动（北京时间 3–5 月）", "on": "开启（全年）", "off": "关闭"}
+          labels = {"auto": "自动（全年）", "on": "开启（全年）", "off": "关闭"}
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              summary.write("## 上游雷暴监测后台开关\n\n")
+              summary.write("## 降水监测后台开关\n\n")
               summary.write(f"当前全站模式：**{labels[mode]}**\n\n")
               summary.write("设置保存在 config.json；后续定时运行保持此设置。\n")
           PY

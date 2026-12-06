@@ -36,26 +36,19 @@
     <div id="thunder-overlay" class="alert-overlay thunder-overlay">
         <div class="alert-modal thunder-modal" role="dialog" aria-modal="true" aria-labelledby="thunder-title">
             <div class="alert-header">
-                <p class="thunder-label">深中气象 · 默认 3–5 月上游雷暴监测</p>
-                <h2 id="thunder-title">上游雷暴抵达估测（非官方预警）</h2>
+                <p class="thunder-label">深中气象 · 全年雷达外推</p>
+                <h2 id="thunder-title">深圳降水抵达提醒</h2>
             </div>
             <div class="alert-main-body">
                 <div class="alert-image-side thunder-image-side">
-                    <img id="thunder-img" alt="中央气象台最新华南雷达拼图" referrerpolicy="no-referrer">
+                    <img id="thunder-img" alt="香港天文台最新降水回波图层" referrerpolicy="no-referrer">
                     <p id="thunder-radar-status"></p>
-                    <a href="https://www.nmc.cn/publish/radar/huanan.html" target="_blank" rel="noopener">查看中央气象台华南雷达 ↗</a>
+                    <a href="https://www.hko.gov.hk/tc/wxinfo/radars/radar.htm" target="_blank" rel="noopener">查看香港天文台雷达 ↗</a>
                 </div>
                 <div class="alert-text-side thunder-text-side">
-                    <p id="thunder-arrival" class="thunder-arrival"></p>
-                    <p id="thunder-countdown" class="thunder-arrival" role="timer" aria-live="off"></p>
-                    <p id="thunder-confidence"></p>
                     <p id="thunder-message"></p>
-                    <p class="thunder-caveat">统一按 50 km/h、城市中心经线投影估算。城市中心不等于雷暴位置；假设南北向飑线向东推进并覆盖深圳纬度。雷达图仅供人工核验，系统未追踪回波。飑线可能转向或减弱；可信度仅按距离分级，不代表命中概率。暴雨预警也不必然意味着雷暴。</p>
-                    <details class="thunder-details">
-                        <summary>核验距离、速度和预警原文</summary>
-                        <p id="thunder-formula"></p>
-                        <div id="thunder-evidence"></div>
-                    </details>
+                    <div id="thunder-evidence"></div>
+                    <p class="thunder-caveat">根据香港天文台连续 36 分钟的雷达回波，推算未来两小时区内街道代表点的首次接触时间。回波可能消散、转向或在本地新生。地面降水及正式预警请以深圳市气象台为准。</p>
                 </div>
             </div>
             <div class="alert-footer">
@@ -109,6 +102,7 @@
                     </div>
                 </li>
                 <li><a href="warnings.html" class="nav-item">预警</a></li>
+                <li><a href="nowcast.html" class="nav-item">雷达预警</a></li>
                 <li><a href="Flightdat.html" class="nav-item">Flightdat 航班精选</a></li>
                 <li><a href="JPRail.html" class="nav-item">日本铁道pass地图</a></li>
                 <li><a href="Vacation.html" class="nav-item">放假模拟器</a></li>
@@ -141,6 +135,8 @@
     <div class="main-content">
         <div class="weather-mega-card">
             <div class="section forecast-side">
+                <p id="nowcast-status" class="label">正在读取雷达外推结果…</p>
+                <details id="nowcast-verification" hidden><summary>外推检验记录</summary><p id="nowcast-scores"></p></details>
                 <img id="ui-icon" class="weather-icon" src="" alt=" ">
                 <div class="temp-row">
                     <span id="ui-low" style="color:var(--temp-blue)">--</span>
@@ -185,7 +181,7 @@
 
     <script src="assets/scripts/navigation.js?v=20261022-bugfix"></script>
     <script src="assets/scripts/weather-data.js?v=20261021"></script>
-    <script src="assets/scripts/thunder.js?v=20261013"></script>
+    <script src="assets/scripts/thunder.js?v=20261206-radar"></script>
     <script src="assets/scripts/script.js?v=20261022-bugfix"></script>
 
 </body>
