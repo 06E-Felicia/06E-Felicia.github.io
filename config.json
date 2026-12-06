@@ -115,35 +115,69 @@
         }
     ],
     "THUNDER_MONITOR_CONFIG": {
-        "default_mode": "auto",
-        "speed_kmh": 50,
-        "target_latitude": 22.5431,
-        "target_longitude": 114.0579,
-        "max_warning_age_hours": 6,
-        "data_ttl_minutes": 45,
-        "radar_max_age_minutes": 45,
-        "arrival_grace_minutes": 30,
-        "high_confidence_distance_km": 60,
-        "medium_confidence_distance_km": 150
+        "default_mode": "auto"
     },
     "THUNDER_ALERT_CONFIG": {
         "enabled": false,
-        "status": "source_error",
-        "generated_at": "2026-12-06T19:04:40+08:00",
-        "settings": {
-            "default_mode": "auto",
-            "speed_kmh": 50,
-            "target_latitude": 22.5431,
-            "target_longitude": 114.0579,
-            "max_warning_age_hours": 6,
-            "data_ttl_minutes": 45,
-            "radar_max_age_minutes": 45,
-            "arrival_grace_minutes": 30,
-            "high_confidence_distance_km": 60,
-            "medium_confidence_distance_km": 150
+        "status": "no_approaching_echo",
+        "generated_at": "2026-12-06T20:23:28+08:00",
+        "notices": [],
+        "radar": {
+            "coverage": {},
+            "core_arrivals": {},
+            "core_wet": [],
+            "image": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/20261206201801_rad_256.png",
+            "observed_at": "2026-12-06T20:18:00+08:00",
+            "source_url": "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/R4_GIS_server_Radar_256.kml",
+            "districts": [
+                "光明区",
+                "南山区",
+                "坪山区",
+                "大鹏新区",
+                "宝安区",
+                "盐田区",
+                "福田区",
+                "罗湖区",
+                "龙华区",
+                "龙岗区"
+            ],
+            "frame_count": 7,
+            "tracks": 0,
+            "wet_districts": []
         },
-        "candidates": [],
-        "radar": {}
+        "settings": {
+            "default_mode": "auto"
+        },
+        "local_source_available": false,
+        "official_signals": [],
+        "verification": {
+            "cases": 0,
+            "incomplete": 0,
+            "hits": 0,
+            "false_alarms": 0,
+            "misses": 0,
+            "correct_negatives": 0,
+            "absolute_error_minutes": 0,
+            "pending": {
+                "issue": 1796559808,
+                "last_scan": 1796559480,
+                "last_wet": [],
+                "districts": [
+                    "光明区",
+                    "南山区",
+                    "坪山区",
+                    "大鹏新区",
+                    "宝安区",
+                    "盐田区",
+                    "福田区",
+                    "罗湖区",
+                    "龙华区",
+                    "龙岗区"
+                ],
+                "arrived": {},
+                "forecast": {}
+            }
+        }
     },
     "META": {
         "source": "深圳市气象台",
