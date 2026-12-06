@@ -1,0 +1,144 @@
+{
+  "checked": "2026-12-06",
+  "passes": [
+    {
+      "id":"subway-sapporo-day","systemIds":["sapporo"],"name":"札幌地铁专用一日券","en":"Sapporo Subway One-Day Pass",
+      "source":"https://www.city.sapporo.jp/st/josyaken/card.html","fares":[[1,830]],
+      "use":"购买当日不限次乘车。","sales":"地铁各站券卖机、车站事务室和定期券发售处。"
+    },
+    {
+      "id":"subway-sapporo-weekend","systemIds":["sapporo"],"name":"札幌地铁周末一日券","en":"ドニチカキップ",
+      "source":"https://www.city.sapporo.jp/st/s109/23591.html","fares":[[1,520]],
+      "use":"限周六、周日、日本法定节假日或 12 月 29 日至次年 1 月 3 日，当天有效。","sales":"地铁站券卖机、事务室及定期券发售处，现金购买。"
+    },
+    {
+      "id":"subway-sendai-day","systemIds":["sendai"],"name":"仙台地铁一日券","en":"仙台市 地下鉄一日乗車券",
+      "source":"https://www.kotsu.city.sendai.jp/waribiki/","fares":[[1,840]],
+      "use":"券卖机发售的当日券在购买当日有效，提前购买规则见官网。","sales":"地铁站券卖机；预购或批量购买可询问站务窗口。",
+      "priceNote":"周六、周日、节假日及指定年末年初日期的当日券为 ¥620。"
+    },
+    {
+      "id":"subway-sendai-loop","systemIds":["sendai"],"name":"仙台 Loople 巴士・地铁一日券","en":"るーぷる仙台・地下鉄共通一日乗車券",
+      "source":"https://www.kotsu.city.sendai.jp/waribiki/","fares":[[1,1000]],
+      "use":"使用当日有效。","sales":"仙台站西口巴士总站服务处、地铁站窗口及仙台 MaaS。",
+      "extras":"另含 Loople 仙台观光巴士与指定设施优惠。"
+    },
+    {
+      "id":"subway-tokyo-tourist","systemIds":["tokyo-metro","toei"],"name":"东京地铁 24／48／72 小时券","en":"Tokyo Subway Ticket",
+      "source":"https://www.kotsu.metro.tokyo.jp/pickup_information/news/subway/2026/sub_p_2026013012380_h.html",
+      "fares":[["24 小时",1000],["48 小时",1500],["72 小时",2000]],
+      "use":"首次进站起连续 24、48 或 72 小时。QR 版须在购买后 90 日内启用。","sales":"旅行渠道或官方指定 QR 渠道；其他介质的领券方式与启动期限见官网。",
+      "eligibility":"面向到访东京的旅客。国内外渠道各有资格和验证规定。"
+    },
+    {
+      "id":"subway-tokyo-metro24","systemIds":["tokyo-metro"],"name":"东京 Metro 24 小时券","en":"東京メトロ24時間券",
+      "source":"https://www.tokyometro.jp/ticket/value/1day/index.html","fares":[["24 小时",700]],
+      "use":"磁票与 QR 券从首次过闸起 24 小时；PASMO 版从购买时起 24 小时。","sales":"地铁券卖机及官网指定线上渠道，按介质区分。",
+      "exceptions":["都营地下铁另计。"]
+    },
+    {
+      "id":"subway-tokyo-joint-day","systemIds":["tokyo-metro","toei"],"name":"东京 Metro・都营地铁共通一日券","en":"東京メトロ・都営地下鉄共通1日乗車券",
+      "source":"https://www.tokyometro.jp/ticket/value/1day/index.html","fares":[[1,1100]],
+      "use":"指定一日从首班到末班；启用期限按磁票、IC 或 QR 渠道区分。","sales":"两家地铁车站券卖机或指定线上渠道。"
+    },
+    {
+      "id":"subway-tokyo-toei-day","systemIds":["toei"],"name":"都营交通一日券","en":"都営まるごときっぷ",
+      "source":"https://www.kotsu.metro.tokyo.jp/subway/fare/otoku_metro.html","fares":[[1,700]],
+      "use":"使用当日有效，具体日期依介质或购买方式确定。","sales":"都营交通指定窗口、车站券卖机及官网列明渠道。",
+      "exceptions":["东京 Metro 另计。"],"extras":"另含都营巴士、东京 Sakura Tram 和日暮里・舍人线。"
+    },
+    {
+      "id":"subway-yokohama-day","systemIds":["yokohama"],"name":"横滨市营地铁一日券","en":"市営地下鉄1日乗車券",
+      "source":"https://www.city.yokohama.lg.jp/kotsu/bus/unchin/ichinichi.html","fares":[[1,740]],
+      "use":"使用当日有效。","sales":"市营地铁车站或指定数字渠道。"
+    },
+    {
+      "id":"subway-yokohama-bus","systemIds":["yokohama"],"name":"横滨市营地铁・巴士共通一日券","en":"市営地下鉄・バス共通1日乗車券",
+      "source":"https://www.city.yokohama.lg.jp/kotsu/bus/unchin/ichinichi.html","fares":[[1,830]],
+      "use":"使用当日有效。","sales":"市营地铁车站或指定数字渠道。","extras":"另含市营巴士及横滨交通开发的巴士线路。"
+    },
+    {
+      "id":"subway-yokohama-minato","systemIds":["yokohama"],"name":"横滨港区漫游一日券","en":"みなとぶらりチケット",
+      "source":"https://www.city.yokohama.lg.jp/kotsu/bus/unchin/minatoburari.html","fares":[[1,700]],
+      "sections":[["横浜市","3号線","横浜","関内"],["横浜市","1号線","関内","吉野町"]],
+      "boundaryStops":["横浜","吉野町"],
+      "scope":"蓝线横滨站至吉野町站区间。","use":"使用当日有效。","sales":"市内指定售票处与数字票渠道。",
+      "extras":"另含港区、三溪园及泷头范围内指定巴士，附合作店铺及设施优惠。"
+    },
+    {
+      "id":"subway-yokohama-minato-wide","systemIds":["yokohama"],"name":"横滨港区漫游一日券 Wide","en":"みなとぶらりチケットワイド",
+      "source":"https://www.city.yokohama.lg.jp/kotsu/bus/unchin/minatoburari.html","fares":[[1,750]],
+      "sections":[["横浜市","3号線","新横浜","関内"],["横浜市","1号線","関内","吉野町"]],
+      "boundaryStops":["新横浜","吉野町"],"throughStops":["岸根公園","片倉町","三ツ沢上町","三ツ沢下町"],
+      "scope":"蓝线横滨至吉野町，加上新横滨站及连接横滨站的通过区间。","use":"使用当日有效。","sales":"指定售票处，包括新横滨地铁站；数字渠道以官网为准。",
+      "exceptions":["岸根公园、片仓町、三泽上町和三泽下町只可通过。上下车须另付票价。"],
+      "extras":"同港区漫游一日券的指定巴士及设施优惠。"
+    },
+    {
+      "id":"subway-nagoya-24","systemIds":["nagoya"],"name":"名古屋地铁全线 24 小时券","en":"地下鉄全線24時間券",
+      "source":"https://prd.kotsu.city.nagoya.jp/rp/ticket/trp0000310.htm","fares":[["24 小时",760]],
+      "use":"从启用起连续 24 小时。","sales":"地铁站券卖机、闸口窗口、站长室和交通局服务中心。"
+    },
+    {
+      "id":"subway-nagoya-day","systemIds":["nagoya"],"name":"名古屋市巴士・地铁一日券","en":"バス・地下鉄全線一日乗車券",
+      "source":"https://prd.kotsu.city.nagoya.jp/rp/ticket/trp0000310.htm","fares":[[1,870]],
+      "use":"使用当日有效。","sales":"地铁站及市巴士指定渠道。","extras":"另含市巴士、观光环线及所列设施优惠。"
+    },
+    {
+      "id":"subway-nagoya-eco","systemIds":["nagoya"],"name":"名古屋周末环保券","en":"ドニチエコきっぷ",
+      "source":"https://prd.kotsu.city.nagoya.jp/rp/ticket/trp0000310.htm","fares":[[1,620]],
+      "use":"仅限周六、周日、节假日、指定特殊运行日及每月 8 日，当天有效。","sales":"地铁站及市巴士指定渠道。","extras":"另含名古屋市巴士及指定观光环线。"
+    },
+    {
+      "id":"subway-kyoto-day","systemIds":["kyoto"],"name":"京都地铁一日券","en":"地下鉄一日乗車券",
+      "source":"https://www2.city.kyoto.lg.jp/kotsu/webguide/ja/ticket/regular_1day_card_tika.html","fares":[[1,800]],
+      "use":"使用当日有效。","sales":"地铁各站及交通局销售处。"
+    },
+    {
+      "id":"subway-kyoto-bus","systemIds":["kyoto"],"name":"京都地铁・巴士一日券","en":"地下鉄・バス一日券",
+      "source":"https://www2.city.kyoto.lg.jp/kotsu/webguide/ja/ticket/regular_1day_card_comm.html","fares":[[1,1100]],
+      "use":"使用当日有效。","sales":"地铁各站、交通局及指定发售处。",
+      "extras":"含市巴士全线，以及京都巴士、京阪巴士、西日本 JR 巴士指定线路。"
+    },
+    {
+      "id":"subway-osaka-eco","systemIds":["osaka"],"name":"大阪地铁・巴士一日券","en":"エンジョイエコカード",
+      "source":"https://subway.osakametro.co.jp/guide/fare/category_digital_tickets/digital_tickets/digital_joshaken.php",
+      "fares":[[1,820]],"fullLinesExcept":["4号線(中央線)"],"sections":[["大阪市高速電気軌道","4号線(中央線)","コスモスクエア","長田"]],"boundaryStops":["コスモスクエア"],
+      "scope":"大阪地铁各线，中央线仅到宇宙广场，梦洲区间另付费。","use":"使用当日有效。","sales":"地铁券卖机购买磁票，或购买数字版并按渠道期限启用。",
+      "priceNote":"周六、周日及法定节假日版 ¥620。","extras":"另含 New Tram 和多数大阪 City Bus 路线。"
+    },
+    {
+      "id":"subway-osaka-30h","systemIds":["osaka"],"name":"大阪地铁 30 小时券","en":"ようおこし30hパス",
+      "source":"https://subway.osakametro.co.jp/guide/fare/category_digital_tickets/digital_tickets/digital_joshaken.php",
+      "fares":[["30 小时",1200]],"scope":"Osaka Metro 地铁全线，含梦洲站。",
+      "use":"购买后 30 天内启用，从启用操作起连续 30 小时。","sales":"2026-10-01 至 2027-09-30，e METRO 或スルッとQRtto。",
+      "salesEnd":"2027-09-30","extras":"另含 New Tram；指定景点出示票券可享优惠。"
+    },
+    {
+      "id":"subway-osaka-amazing","systemIds":["osaka"],"name":"大阪周游卡","en":"Osaka Amazing Pass",
+      "source":"https://osaka-amazing-pass.com/info.html","scopeSource":"https://osaka-amazing-pass.com/service_about_train.html",
+      "fares":[[1,3500],[2,5000]],"scope":"大阪地铁全线。地图绘制本券的地铁部分；联票的私铁适用区间请看官方范围图。",
+      "use":"购票后 3 个月内启用。1 日券至 2027-03-31，2 日券须在 2027-03-31 前启用并连续使用，最晚至 2027-04-01；按 03:00 至次日 02:59 计算。","sales":"2026-03-25 至 2027-03-31，线上购买数字票。",
+      "salesEnd":"2027-03-31","activationEnd":"2027-03-31","useEnd":"2027-04-01",
+      "priceNote":"伊丹机场扩展版 1 日 ¥3,800／2 日 ¥5,400，范围与标准版不同。",
+      "extras":"另含 New Tram、指定大阪 City Bus、部分私铁区间与景点入场；详细范围见官网。"
+    },
+    {
+      "id":"subway-kobe-qr","systemIds":["kobe"],"name":"神户市营地铁 QR 一日券","en":"神戸市営地下鉄QR1日乗車券",
+      "source":"https://kotsu.city.kobe.lg.jp/ensen-navi/bus-railway/kobecitysubwayqr1dayticket/",
+      "fares":[[1,980]],"use":"购买后 3 个月内选一日，最迟 2027-03-31。","sales":"2026-04-01 至 2027-03-31，由スルッとQRtto线上发售。",
+      "salesEnd":"2027-03-31","useEnd":"2027-03-31","eligibility":"仅发售成人票。"
+    },
+    {
+      "id":"subway-fukuoka-day","systemIds":["fukuoka"],"name":"福冈地铁一日券","en":"福岡市地下鉄 1日乗車券",
+      "source":"https://subway.city.fukuoka.lg.jp/fare/card/oneday.php","fares":[[1,640]],
+      "use":"使用当日有效。","sales":"地铁各站及官网所列发售处。","extras":"出示票券可享指定设施优惠。"
+    },
+    {
+      "id":"subway-fukuoka-family","systemIds":["fukuoka"],"name":"福冈地铁亲子一日券","en":"ファミリーペア券",
+      "source":"https://subway.city.fukuoka.lg.jp/fare/famipair/","fares":[[1,800]],
+      "use":"使用当日有效。","sales":"地铁各站及官网指定数字渠道。",
+      "eligibility":"1 名成人与 1 名儿童成套使用。","priceLabel":"成人＋儿童套票","priceNote":"¥800 为一套价格。"
+    }
+  ]
+}

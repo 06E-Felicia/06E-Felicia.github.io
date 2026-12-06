@@ -2410,7 +2410,7 @@
         1
       ],
       "continuous": true,
-      "scope": "仙台周边 JR 至松岛、松岛海岸、山寺、白石；仙台机场线与阿武隈急行槻木—阿武隈。",
+      "scope": "仙台周边指定 JR、仙台机场线、阿武隈急行槻木—阿武隈，以及仙台地铁南北线与东西线全线。",
       "selectors": [
         {
           "operators": [
@@ -2451,12 +2451,12 @@
         }
       ],
       "source": "https://sendaitravelpass.jp/1day/en/",
-      "checked": "2026-11-14",
+      "checked": "2026-12-06",
       "trains": "范围内普通、快速列车普通车自由席。",
       "exceptions": [
         "不含新干线；特急等另核相应费用。"
       ],
-      "extras": "另含仙台地铁与指定巴士；本页不高亮地铁和巴士。",
+      "extras": "另含 Loople 观光巴士、市巴士及宫城交通的指定巴士。",
       "sales": "全年，可提前 1 个月购买。",
       "use": "所选使用日当日。",
       "eligibility": "限有效非日本护照持有人；各售票／兑换渠道的证件要求依官方条款，不一律限定短期滞在签证。",
@@ -2548,10 +2548,14 @@
         ]
       ],
       "audit": {
-        "checked": "2026-11-14",
+        "checked": "2026-12-06",
         "status": "verified",
         "issues": []
-      }
+      },
+      "subwaySystemIds": [
+        "sendai"
+      ],
+      "scopeSource": "https://sendaitravelpass.jp/1day/en/"
     },
     {
       "id": "kansai-mini",
@@ -9286,7 +9290,7 @@
         5
       ],
       "continuous": true,
-      "scope": "首都圈参与私铁/电车；地图仅显示铁路部分，不显示地铁及巴士权益。",
+      "scope": "首都圈参与私铁，以及东京 Metro、都营地下铁、横滨市营地铁。",
       "selectors": [
         {
           "operators": [
@@ -9340,12 +9344,12 @@
         }
       ],
       "source": "https://greater-tokyo-pass.jp/en/",
-      "checked": "2026-11-14",
+      "checked": "2026-12-06",
       "trains": "参与公司的普通、快速等列车；付费特急或指定席须另购附加票。",
       "exceptions": [
         "不含 JR、东京单轨及未参与线路；参加公司的区间例外见官方图。"
       ],
-      "extras": "另含参与地铁/都营电车及都营巴士；本页不高亮其范围。",
+      "extras": "另含参与都营电车及都营巴士，其他范围以官方地图为准。",
       "sales": "兑换/使用凭证自发行起 3 个月内有效。",
       "use": "连续 5 日；每日按 03:00 至次日 02:59 计算。",
       "eligibility": "外国护照及短期滞在资格；领取时出示护照原件。",
@@ -9488,10 +9492,16 @@
         ]
       },
       "audit": {
-        "checked": "2026-11-14",
+        "checked": "2026-12-06",
         "status": "verified",
         "issues": []
-      }
+      },
+      "subwaySystemIds": [
+        "tokyo-metro",
+        "toei",
+        "yokohama"
+      ],
+      "scopeSource": "https://greater-tokyo-pass.jp/en/rosen/"
     },
     {
       "id": "kintetsu1",
@@ -11428,7 +11438,7 @@
         1
       ],
       "continuous": true,
-      "scope": "京阪京都大阪指定线；大阪地铁权益只作文字说明。",
+      "scope": "京阪京都大阪指定铁路及 Osaka Metro 地铁全线，含梦洲站。",
       "selectors": [
         {
           "operators": [
@@ -11441,22 +11451,22 @@
         }
       ],
       "source": "https://www.keihan.co.jp/travel/en/trains/passes-for-visitors-to-japan/osaka-subway.html",
-      "checked": "2026-11-14",
+      "checked": "2026-12-06",
       "trains": "京阪一般列车；特殊座席另付费。",
       "exceptions": [],
-      "extras": "附带大阪 Metro 权益，依本页范围设置不高亮地铁。",
-      "sales": "按官网及渠道当年度票面期限。",
-      "use": "使用当日；年度截止日期应核对票面。",
+      "extras": "另含 New Tram、多数大阪 City Bus 路线及景点合作优惠。",
+      "sales": "2026-04-01 至 2027-03-31，通过京阪官网指定渠道购买。",
+      "use": "2026-04-01 至 2027-04-30，购票后 3 个月内选一日，自当日 03:00 起有效。",
       "eligibility": "官网面向访日游客介绍的产品；国籍及在留限制请核对购买渠道最终条款。",
       "status": "current",
-      "salesEnd": null,
-      "useEnd": null,
+      "salesEnd": "2027-03-31",
+      "useEnd": "2027-04-30",
       "note": "铁路范围按官方命名线路、起讫站和例外条件整理；地图为示意，列车停运及临时调整请另查运营公告。",
       "precision": "schematic",
       "price": {
         "currency": "JPY",
         "audience": "成人 · 普通车厢",
-        "checked": "2026-11-08",
+        "checked": "2026-12-06",
         "source": "https://www.keihan.co.jp/travel/en/trains/passes-for-visitors-to-japan/osaka-subway.html",
         "historical": false,
         "variants": [
@@ -11517,10 +11527,14 @@
         ]
       },
       "audit": {
-        "checked": "2026-11-14",
+        "checked": "2026-12-06",
         "status": "verified",
         "issues": []
-      }
+      },
+      "subwaySystemIds": [
+        "osaka"
+      ],
+      "scopeSource": "https://www.keihan.co.jp/travel/en/pdf/trains/passes-for-visitors-to-japan/Validarea_OsakaSubway.pdf"
     },
     {
       "id": "keihan-otsu",
@@ -12098,7 +12112,7 @@
         3
       ],
       "continuous": true,
-      "scope": "关西参与私铁指定区域；不含 JR。",
+      "scope": "关西参与私铁指定区域，以及大阪 Metro 与神户市营地铁。京都市营地铁不适用。",
       "selectors": [
         {
           "operators": [
@@ -12201,13 +12215,13 @@
         }
       ],
       "source": "https://www.surutto.com/kansai_rwpl/en/krp.html",
-      "checked": "2026-11-14",
+      "checked": "2026-12-06",
       "trains": "指定私铁／电车的一般列车；近铁、南海、京阪及阪急的付费指定席／特急料金须另购。",
       "exceptions": [
         "不含 JR、京都市营地铁、岚电、京阪大津线及巴士。",
         "近铁道明寺线、田原本线、西信贵钢索线不含；大阪线止青山町、吉野线止壶阪山。"
       ],
-      "extras": "参与地铁权益不作高亮。",
+      "extras": "原有参与轨道交通权益见官方范围图。",
       "sales": "2026-10-01 至 2027-03-31；线上发售。",
       "use": "购买后 3 个月内且须 2027-03-31 前启用；2 日款最晚用至 04-01，3 日款最晚用至 04-02；交通日为 03:00 至次日 02:59。",
       "eligibility": "外国护照及短期滞在资格；领取时出示护照原件。",
@@ -12334,10 +12348,15 @@
         ]
       ],
       "audit": {
-        "checked": "2026-11-14",
+        "checked": "2026-12-06",
         "status": "verified",
         "issues": []
-      }
+      },
+      "subwaySystemIds": [
+        "osaka",
+        "kobe"
+      ],
+      "scopeSource": "https://www.surutto.com/kansai_rwpl/assets/pdf/areamap2026_en.pdf"
     },
     {
       "id": "nankai-old",

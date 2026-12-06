@@ -34,5 +34,6 @@ export function createRailColors(data) {
   const op=operatorOf(feature.properties.operator);
   return value==='jr' ? Object.hasOwn(JR_OPERATORS,op) : value==='private' ? !Object.hasOwn(JR_OPERATORS,op) : op===operatorOf(value);
  };
- return {operatorOf,isRailway,forFeature,matchesOperator};
+ const hasPrivateOperator = op => Object.hasOwn(data.operators, operatorOf(op));
+ return {operatorOf,isRailway,forFeature,matchesOperator,hasPrivateOperator};
 }

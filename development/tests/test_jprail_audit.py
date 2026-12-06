@@ -135,7 +135,7 @@ class RenderedCatalogue(unittest.TestCase):
                 self.assertEqual(page.evaluate('cameraGaps'),[],'the actual painted railway canvas must cover the viewport during a gesture')
                 context2=browser.new_context(reduced_motion='reduce');context2.route('https://**',lambda r:r.abort());p2=context2.new_page();p2.goto(f'http://127.0.0.1:{server.server_port}/JPRail.html');p2.wait_for_function('window.JPRail?.state.stations.length>0');p2.evaluate('JPRail.camera.setView([36,136],8)');p2.get_by_role('button',name='放大',exact=True).click();p2.wait_for_function('JPRail.camera.whenIdle()');self.assertEqual(p2.evaluate('JPRail.map.getZoom()'),8.25);context2.close()
                 page.locator('#showEnded').check()
-                ids=page.evaluate('JPRail.state.passes.map(p=>p.id)')
+                ids=page.evaluate("JPRail.state.passes.filter(p=>p.group!=='地铁').map(p=>p.id)")
                 self.assertEqual(len(ids),55)
                 for id in ids:
                     with self.subTest(pass_id=id):

@@ -96,5 +96,12 @@ export function createCamera(map) {
  const buttons=new Buttons().addTo(map);
  map.once('unload',()=>{finish();el.removeEventListener('wheel',wheel);el.removeEventListener('gesturestart',gestureStart);el.removeEventListener('gesturechange',gestureChange);el.removeEventListener('gestureend',gestureEnd);el.removeEventListener('keydown',key,true);map.off('dblclick',dblclick);map.off('dragstart zoomstart',external);buttons.remove();});
  const apply=view=>{finish();view();target=map.getZoom();};
- return {fitBounds:(bounds,options={})=>apply(()=>map.fitBounds(bounds,{...options,animate:false})),setView:(point,zoom,after)=>apply(()=>{map.setView(point,zoom,{animate:false});after?.();}),zoomBy,whenIdle:()=>!moving&&!frame};
+ return {
+  fitBounds:(bounds,options={})=>apply(()=>map.fitBounds(bounds,{...options,animate:false})),
+  setView:(point,zoom,after,options={})=>apply(()=>{
+   map.setView(point,zoom,{...options,animate:false});
+   after?.();
+  }),
+  zoomBy,whenIdle:()=>!moving&&!frame,
+ };
 }

@@ -1,0 +1,108 @@
+{
+  "checked": "2026-12-06",
+  "scopeSource": "https://www.mintetsu.or.jp/knowledge/term/16415.html",
+  "basis": "参考运营方线路图与导向色；Hex 为本地图的屏幕色值",
+  "systems": [
+    {
+      "id": "sapporo", "city": "札幌", "region": "北海道", "name": "札幌市营地铁", "operator": "札幌市",
+      "source": "https://www.city.sapporo.jp/st/s110/113184.html",
+      "lines": [
+        {"code":"N","name":"南北線","color":"#008C57","tracks":["南北線"]},
+        {"code":"T","name":"東西線","color":"#EE7900","tracks":["東西線"]},
+        {"code":"H","name":"東豊線","color":"#0078B8","tracks":["東豊線"]}
+      ]
+    },
+    {
+      "id": "sendai", "city": "仙台", "region": "东北", "name": "仙台市地铁", "operator": "仙台市",
+      "source": "https://www.kotsu.city.sendai.jp/subway/station/",
+      "lines": [
+        {"code":"N","name":"南北線","color":"#008B55","tracks":["南北線"]},
+        {"code":"T","name":"東西線","color":"#00A1E9","tracks":["東西線"]}
+      ]
+    },
+    {
+      "id": "tokyo-metro", "city": "东京", "region": "关东", "name": "东京 Metro", "operator": "東京地下鉄",
+      "source": "https://www.tokyometro.jp/support/trademark/pdf/guideline.pdf#page=10",
+      "lines": [
+        {"code":"G","name":"銀座線","color":"#FF9500","tracks":["3号線銀座線"]},
+        {"code":"M","name":"丸ノ内線","color":"#F62E36","tracks":["4号線丸ノ内線","4号線丸ノ内線分岐線"]},
+        {"code":"H","name":"日比谷線","color":"#B5B5AC","tracks":["2号線日比谷線"]},
+        {"code":"T","name":"東西線","color":"#009BBF","tracks":["5号線東西線"]},
+        {"code":"C","name":"千代田線","color":"#00BB85","tracks":["9号線千代田線"]},
+        {"code":"Y","name":"有楽町線","color":"#C1A470","tracks":["8号線有楽町線"]},
+        {"code":"Z","name":"半蔵門線","color":"#8F76D6","tracks":["11号線半蔵門線"]},
+        {"code":"N","name":"南北線","color":"#00AC9B","tracks":["7号線南北線"]},
+        {"code":"F","name":"副都心線","color":"#9C5E31","tracks":["13号線副都心線"]}
+      ]
+    },
+    {
+      "id": "toei", "city": "东京", "region": "关东", "name": "都营地铁", "operator": "東京都",
+      "source": "https://www.kotsu.metro.tokyo.jp/subway/route_map.pdf",
+      "lines": [
+        {"code":"A","name":"浅草線","color":"#EC6E65","tracks":["1号線浅草線"]},
+        {"code":"I","name":"三田線","color":"#006AB8","tracks":["6号線三田線"]},
+        {"code":"S","name":"新宿線","color":"#9DB82C","tracks":["10号線新宿線"]},
+        {"code":"E","name":"大江戸線","color":"#B6007A","tracks":["12号線大江戸線"]}
+      ]
+    },
+    {
+      "id": "yokohama", "city": "横滨", "region": "关东", "name": "横滨市营地铁", "operator": "横浜市",
+      "source": "https://www.city.yokohama.lg.jp/kotsu/kigyo/gaiyou/subway.html",
+      "lines": [
+        {"code":"B","name":"ブルーライン","color":"#006CB7","tracks":["1号線","3号線"]},
+        {"code":"G","name":"グリーンライン","color":"#009D5B","tracks":["4号線"]}
+      ]
+    },
+    {
+      "id": "nagoya", "city": "名古屋", "region": "东海", "name": "名古屋市营地铁", "operator": "名古屋市",
+      "source": "https://www.kotsu.city.nagoya.jp/rp/subway/routemap.html",
+      "lines": [
+        {"code":"H","name":"東山線","color":"#F4CA27","tracks":["1号線東山線"]},
+        {"code":"M","name":"名城線","color":"#A45CB0","tracks":["2号線名城線","4号線名城線"]},
+        {"code":"E","name":"名港線","color":"#A45CB0","tracks":["2号線名港線"]},
+        {"code":"T","name":"鶴舞線","color":"#009BD9","tracks":["3号線鶴舞線"]},
+        {"code":"S","name":"桜通線","color":"#D32347","tracks":["6号線桜通線"]},
+        {"code":"K","name":"上飯田線","color":"#E776A9","tracks":["上飯田線"]}
+      ]
+    },
+    {
+      "id": "kyoto", "city": "京都", "region": "关西", "name": "京都市营地铁", "operator": "京都市",
+      "source": "https://www.city.kyoto.lg.jp/sogo/page/0000013649.html",
+      "lines": [
+        {"code":"K","name":"烏丸線","color":"#008D55","tracks":["烏丸線"]},
+        {"code":"T","name":"東西線","color":"#E65031","tracks":["東西線"]}
+      ]
+    },
+    {
+      "id": "osaka", "city": "大阪", "region": "关西", "name": "Osaka Metro", "operator": "大阪市高速電気軌道",
+      "source": "https://subway.osakametro.co.jp/guide/page/osakametro_routemap_d/routemap_2025.pdf",
+      "lines": [
+        {"code":"M","name":"御堂筋線","color":"#E5171F","tracks":["1号線(御堂筋線)"]},
+        {"code":"T","name":"谷町線","color":"#82318E","tracks":["2号線(谷町線)"]},
+        {"code":"Y","name":"四つ橋線","color":"#008AC7","tracks":["3号線(四つ橋線)"]},
+        {"code":"C","name":"中央線","color":"#008B50","tracks":["4号線(中央線)"]},
+        {"code":"S","name":"千日前線","color":"#E85598","tracks":["5号線(千日前線)"]},
+        {"code":"K","name":"堺筋線","color":"#824433","tracks":["6号線(堺筋線)"]},
+        {"code":"N","name":"長堀鶴見緑地線","color":"#A0B927","tracks":["7号線(長堀鶴見緑地線)"]},
+        {"code":"I","name":"今里筋線","color":"#EE771B","tracks":["8号線(今里筋線)"]}
+      ]
+    },
+    {
+      "id": "kobe", "city": "神户", "region": "关西", "name": "神户市营地铁", "operator": "神戸市",
+      "source": "https://kotsu.city.kobe.lg.jp/subway/route-map/",
+      "lines": [
+        {"code":"S","name":"西神・山手線／北神線","color":"#159447","tracks":["西神線","西神延伸線","山手線","北神線"]},
+        {"code":"K","name":"海岸線","color":"#007DB9","tracks":["海岸線"]}
+      ]
+    },
+    {
+      "id": "fukuoka", "city": "福冈", "region": "九州", "name": "福冈市地铁", "operator": "福岡市",
+      "source": "https://subway.city.fukuoka.lg.jp/subway/about/pdf/panf_hito.pdf#page=2",
+      "lines": [
+        {"code":"K","name":"空港線","color":"#F08019","tracks":["1号線(空港線)"]},
+        {"code":"H","name":"箱崎線","color":"#007DBA","tracks":["2号線(箱崎線)"]},
+        {"code":"N","name":"七隈線","color":"#008859","tracks":["3号線(七隈線)"]}
+      ]
+    }
+  ]
+}

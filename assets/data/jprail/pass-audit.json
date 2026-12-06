@@ -239,14 +239,14 @@
     },
     {
       "id": "sendai",
-      "checked": "2026-11-14",
-      "version": "2026-11-14 重新读取官方现行范围；价格核查日期另列",
+      "checked": "2026-12-06",
+      "version": "核对既有联票地铁适用范围",
       "status": "verified",
       "sources": [
         "https://sendaitravelpass.jp/1day/en/",
         "https://sendaitravelpass.jp/images/sendaiareapass_map.png"
       ],
-      "finding": "发行方明确白石—松岛、仙台—山寺、青叶通—松岛海岸、仙台机场全线及槻木—阿武隈；不把仙台枢纽当外边界，不含新干线。",
+      "finding": "发行方明确白石—松岛、仙台—山寺、青叶通—松岛海岸、仙台机场全线及槻木—阿武隈；不把仙台枢纽当外边界，不含新干线。 本轮补绘地铁范围。仙台周边指定 JR、仙台机场线、阿武隈急行槻木—阿武隈，以及仙台地铁南北线与东西线全线。",
       "boundaries": [
         "白石",
         "松島",
@@ -923,15 +923,16 @@
     },
     {
       "id": "greater-tokyo",
-      "checked": "2026-11-14",
-      "version": "2026-11-14 重新读取官方现行范围；价格核查日期另列",
+      "checked": "2026-12-06",
+      "version": "核对既有联票地铁适用范围",
       "status": "verified",
       "sources": [
         "https://greater-tokyo-pass.jp/en/",
         "https://greater-tokyo-pass.jp/en/rosen/index.html",
-        "https://greater-tokyo-pass.jp/assets/images/rosen/line.pdf"
+        "https://greater-tokyo-pass.jp/assets/images/rosen/line.pdf",
+        "https://greater-tokyo-pass.jp/en/rosen/"
       ],
-      "finding": "官网及官方线网图13公司范围复核：普通铁路的九家私铁全部指定线路，JR／东京单轨／江之电／临海线不含；成田SkyAccess不等同北总全线自由上下车。",
+      "finding": "官网及官方线网图13公司范围复核：普通铁路的九家私铁全部指定线路，JR／东京单轨／江之电／临海线不含；成田SkyAccess不等同北总全线自由上下车。 本轮补绘地铁范围。首都圈参与私铁，以及东京 Metro、都营地下铁、横滨市营地铁。",
       "boundaries": [
         "新藤原",
         "小田原"
@@ -1202,14 +1203,14 @@
     },
     {
       "id": "keihan-metro",
-      "checked": "2026-11-14",
-      "version": "2026-11-14 重新读取官方现行范围；价格核查日期另列",
+      "checked": "2026-12-06",
+      "version": "复核 2026-04 版官方范围并加入已核实的大阪地铁范围",
       "status": "verified",
       "sources": [
         "https://www.keihan.co.jp/travel/en/trains/passes-for-visitors-to-japan/osaka-subway.html",
         "https://www.keihan.co.jp/travel/en/pdf/trains/passes-for-visitors-to-japan/Validarea_OsakaSubway.pdf"
       ],
-      "finding": "2026-04官方蓝图：京阪本线系铁路同京都大阪版，另附大阪Metro／巴士权益；未把灰色JR或叡山线路误纳铁路高亮。",
+      "finding": "京阪本线系沿用京都大阪版并另含大阪 Metro 八条地铁线路（中央线含梦洲）。New Tram 和巴士权益见文字说明；灰色 JR 和叡山线路不适用。",
       "boundaries": [],
       "notBoundaries": [
         "三条",
@@ -1286,14 +1287,14 @@
     },
     {
       "id": "kansai-lite",
-      "checked": "2026-11-14",
-      "version": "2026-11-14 重新读取官方现行范围；价格核查日期另列",
+      "checked": "2026-12-06",
+      "version": "核对既有联票地铁适用范围",
       "status": "verified",
       "sources": [
         "https://www.surutto.com/kansai_rwpl/en/krp.html",
         "https://www.surutto.com/kansai_rwpl/assets/pdf/areamap2026_en.pdf"
       ],
-      "finding": "发行方2026官方大图与注脚复核：参与私铁含近铁大阪线至青山町、吉野线至壶阪山；明确排除道明寺／田原本／西信贵及京阪大津、岚电和JR，不误补灰色参考线。",
+      "finding": "发行方2026官方大图与注脚复核：参与私铁含近铁大阪线至青山町、吉野线至壶阪山；明确排除道明寺／田原本／西信贵及京阪大津、岚电和JR，不误补灰色参考线。 本轮补绘地铁范围。关西参与私铁指定区域，以及大阪 Metro 与神户市营地铁。京都市营地铁不适用。",
       "boundaries": [
         "青山町",
         "壺阪山"

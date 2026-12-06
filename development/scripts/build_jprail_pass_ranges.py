@@ -16,9 +16,10 @@ from shapely.ops import unary_union
 ROOT=Path(__file__).resolve().parents[2]
 DATA=ROOT/'assets/data/jprail'
 
-def build(network_path=DATA/'network-detail.geojson',output_path=DATA/'pass-ranges-detail.json',simplify=0):
+def build(network_path=DATA/'network-detail.geojson',output_path=DATA/'pass-ranges-detail.json',simplify=0,*,passes=None):
     atlas=json.loads(network_path.read_text())
-    passes=json.loads((DATA/'passes.json').read_text())['passes']
+    if passes is None:
+        passes=json.loads((DATA/'passes.json').read_text())['passes']
     stations=json.loads((DATA/'stations.json').read_text())
     features={(f['properties']['operator'],f['properties']['name']):f for f in atlas['features']}
     @lru_cache(None)
@@ -76,7 +77,7 @@ def build(network_path=DATA/'network-detail.geojson',output_path=DATA/'pass-rang
         for key,parts in selected.items():
             geom=unary_union(parts)
             for s in stations:
-                if (s[3],s[4])==key and geom.distance(Point(s[2],s[1]))<.0018:station_keys.append('|'.join([s[3],s[4],s[0]]))
+                if (s[3],s[4])==key and s[0] not in p.get('throughStops',()) and geom.distance(Point(s[2],s[1]))<.0018:station_keys.append('|'.join([s[3],s[4],s[0]]))
             # linemerge prevents making every raw N02 edge a separate painted
             # fragment. Simplification uses the same connected route at both LODs.
             from shapely.ops import linemerge

@@ -87,8 +87,8 @@ class TouchAndLayout(unittest.TestCase):
             for z in [8,10.5,13]:
                 page.evaluate('(z)=>JPRail.camera.setView([41.3,140.4],z)',z);self.settle(page)
                 if z>=10:page.wait_for_function('JPRail.state.detailStatus==="detail"')
-                self.assertTrue(page.evaluate('JPRail.map.hasLayer(JPRail.state.seikanOverlay)'))
-                rows=page.evaluate('JPRail.state.seikanOverlay.getLayers().map(l=>[l.feature.properties.name,l.options.color,l.options.weight])')
+                self.assertTrue(page.evaluate('JPRail.map.hasLayer(JPRail.state.facilityColorOverlay)'))
+                rows=page.evaluate('JPRail.state.facilityColorOverlay.getLayers().filter(l=>l.feature.properties.name==="海峡線").map(l=>[l.feature.properties.name,l.options.color,l.options.weight])')
                 self.assertTrue(rows)
                 self.assertTrue(all(n=='海峡線' and c.lower()=='#ff0c00' and w==4 for n,c,w in rows),rows)
                 self.assertEqual(page.evaluate("JPRail.gradeOf({properties:{operator:'北海道旅客鉄道',name:'海峡線',kind:'2',grade:'main'}})"),'highspeed')
@@ -157,7 +157,7 @@ class TouchAndLayout(unittest.TestCase):
                 self.assertEqual(result['issues'],[])
                 return result['count']
             visits=inspect()
-            ids=page.evaluate('JPRail.state.passes.map(p=>p.id)');self.assertEqual(len(ids),55)
+            ids=page.evaluate("JPRail.state.passes.filter(p=>p.group!=='地铁').map(p=>p.id)");self.assertEqual(len(ids),55)
             for id in ids:
                 with self.subTest(pass_id=id):
                     page.locator('[data-pass="'+id+'"]').click();visits+=inspect()
@@ -177,28 +177,37 @@ class TouchAndLayout(unittest.TestCase):
             print('solid company diamonds:',visits,'actual symbols across all 55 products',flush=True)
         finally:context.close()
 
-    def test_all_lines_clears_map_filters_and_restores_initial_view(self):
+    def test_all_lines_restores_routes_without_moving_the_map(self):
         for width,height in [(1440,900),(390,844)]:
             with self.subTest(viewport=(width,height)):
                 context,page=self.page(viewport={'width':width,'height':height})
                 try:
                     self.load(page)
-                    initial=page.evaluate('''()=>({zoom:JPRail.map.getZoom(),center:JPRail.map.getCenter(),size:JPRail.map.getSize(),routes:JPRail.state.displayed.map(f=>f.properties.operator+'|'+f.properties.name).sort()})''')
+                    initial=page.evaluate('''()=>({size:JPRail.map.getSize(),routes:JPRail.state.displayed.map(f=>f.properties.operator+'|'+f.properties.name).sort()})''')
+                    def view():
+                        return page.evaluate('()=>({center:JPRail.map.getCenter(),zoom:JPRail.map.getZoom()})')
+                    def check_view(before):
+                        self.assertEqual(view()['zoom'],before['zoom'])
+                        for axis in ('lat','lng'):
+                            self.assertAlmostEqual(view()['center'][axis],before['center'][axis],places=8)
+
                     self.assertEqual(page.locator('#resetView').inner_text(),'全部线路')
-                    page.locator('[data-pass="japan"]').click();self.settle(page)
                     page.locator('#railGrade').select_option('branch')
                     choose_operators(page,'京王電鉄');self.settle(page)
                     page.locator('#stationSearch').fill('京都')
                     page.locator('[data-station]').first.click();self.settle(page)
-                    page.evaluate('JPRail.camera.zoomBy(.25)')
+                    page.evaluate('JPRail.camera.zoomBy(.25)');self.settle(page)
+                    before=view()
+                    self.assertEqual(before['zoom'],13.25)
                     page.locator('#resetView').click();self.settle(page)
+                    check_view(before)
                     self.assertIsNone(page.evaluate('JPRail.state.selected'))
                     self.assertIsNone(page.evaluate('JPRail.state.active'))
                     self.assertFalse(page.locator('#detailPanel').is_visible())
                     self.assertEqual(page.locator('#railGrade').input_value(),'')
                     self.assertEqual(page.locator('#railOperator').input_value(),'')
                     self.assertEqual(page.locator('#stationSearch').input_value(),'')
-                    self.assertEqual(page.locator('.leaflet-popup').count(),0)
+                    page.locator('.leaflet-popup').wait_for(state='detached')
                     self.assertFalse(page.locator('#infrastructure').is_disabled())
                     self.assertFalse(page.locator('#infrastructure').is_checked())
                     self.assertEqual(page.evaluate('JPRail.state.pinnedStations.length'),0)
@@ -206,16 +215,28 @@ class TouchAndLayout(unittest.TestCase):
                     self.assertTrue(page.evaluate('''()=>['pass','passes','grade','operator','line','metro'].every(k=>!new URL(location.href).searchParams.has(k))'''))
                     self.assertEqual(page.evaluate("JPRail.state.displayed.map(f=>f.properties.operator+'|'+f.properties.name).sort()"),initial['routes'])
                     self.assertEqual(page.evaluate('JPRail.map.getSize()'),initial['size'])
-                    self.assertAlmostEqual(page.evaluate('JPRail.map.getZoom()'),initial['zoom'],places=6)
-                    for key in ['lat','lng']:
-                        self.assertAlmostEqual(page.evaluate('JPRail.map.getCenter()')[key],initial['center'][key],places=6)
-                    # Reset also switches an explicitly enabled facility map
-                    # back to the initial ordinary route layer, without a late zoom.
+
+                    page.locator('[data-pass="subway-tokyo-tourist"]').click()
+                    page.evaluate('JPRail.camera.setView([35.6947,139.7242],12.75)')
+                    self.settle(page)
+                    page.locator('#showSubway').uncheck()
+                    before=view()
+                    self.assertTrue(page.locator('#detailPanel').is_visible())
+                    if width>960:
+                        self.assertLess(page.evaluate('JPRail.map.getSize().x'),initial['size']['x'])
+                    page.locator('#resetView').click();self.settle(page)
+                    check_view(before)
+                    self.assertTrue(page.locator('#showSubway').is_checked())
+                    self.assertFalse(page.locator('#detailPanel').is_visible())
+                    self.assertEqual(page.evaluate('JPRail.map.getSize()'),initial['size'])
+                    self.assertEqual(page.evaluate("JPRail.state.displayed.map(f=>f.properties.operator+'|'+f.properties.name).sort()"),initial['routes'])
+
+                    # Restoring the atlas from facility mode also keeps the view.
                     page.locator('#infrastructure').check()
                     page.locator('#resetView').click();self.settle(page)
                     self.assertFalse(page.locator('#infrastructure').is_checked())
                     page.wait_for_timeout(250)
-                    self.assertAlmostEqual(page.evaluate('JPRail.map.getZoom()'),initial['zoom'],places=6)
+                    check_view(before)
                 finally:context.close()
 
     def test_endpoint_rings_stay_concentric_during_zoom_and_pan(self):

@@ -141,9 +141,13 @@ class PaletteBrowser(unittest.TestCase):
         from development.tests.test_jprail_audit import RenderedCatalogue
         checks=RenderedCatalogue('test_every_pass_and_continuous_zoom')
         palette=json.loads((DATA/'operator-colors.json').read_text())
+        subway_data=json.loads((DATA/'subway-lines.json').read_text())
+        subway={(system['operator'],track):(line['color'].lower(),f"subway:{system['id']}:{line['code']}")
+                for system in subway_data['systems'] for line in system['lines'] for track in line['tracks']}
         def canonical(op):return palette['aliases'].get(op,op)
         def ordinary(op,name):return (canonical(op) in JR or canonical(op) in palette['operators']) and name not in palette['excludedLines'].get(canonical(op),[])
         def expected(op,name,kind,grade):
+            if (op,name) in subway:return subway[op,name][0]
             if ordinary(op,name):
                 if kind=='1' or (canonical(op)=='北海道旅客鉄道' and name=='海峡線'):return '#ff0c00'
                 if canonical(op) in JR:return '#ff8100'
@@ -174,6 +178,7 @@ class PaletteBrowser(unittest.TestCase):
                     visible=page.evaluate('JPRail.state.displayed.map(f=>[f.properties.operator,f.properties.name,f.properties.kind,f.properties.grade,JPRail.railStyle(f).color])')
                     for op,name,kind,grade,color in visible:self.assertEqual(color.lower(),expected(op,name,kind,grade),(op,name))
                     keys={('shinkansen' if kind=='1' or (canonical(op)=='北海道旅客鉄道' and name=='海峡線') else 'jr' if canonical(op) in JR else 'operator:'+canonical(op)) if ordinary(op,name) else 'other:'+(grade or 'unclassified') for op,name,kind,grade,_ in visible}
+                    keys={key for key in keys if not key.startswith('other:')} | {subway.get((op,name),('', 'other:'+(grade or 'unclassified')))[1] for op,name,kind,grade,_ in visible if not ordinary(op,name)}
                     self.assertEqual(set(page.evaluate('JPRail.state.colorLegend.map(i=>i.id)')),keys)
                     checks.check_rendered_layers(page)
                 options=page.locator('#railOperator option').evaluate_all('(xs)=>xs.map(x=>x.value)')
@@ -185,7 +190,7 @@ class PaletteBrowser(unittest.TestCase):
                     counts['operators']+=1;counts['views']+=1
                 page.locator('#clearRailFilters').click();page.locator('#showEnded').check()
                 ids=page.evaluate('JPRail.state.passes.map(p=>p.id)')
-                self.assertEqual(len(ids),55)
+                self.assertEqual(len(ids),55+len(json.loads((DATA/'subway-passes.json').read_text())['passes']))
                 for id in ids:
                     with self.subTest(pass_id=id):
                         page.locator('[data-pass="'+id+'"]').click();settle();verify_layers();checks.check_labels(page)

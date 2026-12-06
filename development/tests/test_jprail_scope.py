@@ -141,7 +141,9 @@ class OverviewMaps(unittest.TestCase):
                 page.wait_for_function('window.JPRail?.state.stations.length>10000')
                 page.locator('#showEnded').check()
                 checker=RenderedCatalogue('test_every_pass_and_continuous_zoom')
-                ids=page.evaluate('JPRail.state.passes.map(p=>p.id)');self.assertEqual(len(ids),55)
+                ids=page.evaluate('JPRail.state.passes.map(p=>p.id)')
+                city_passes=json.loads((DATA/'subway-passes.json').read_text())['passes']
+                self.assertEqual(len(ids),55+len(city_passes))
                 for id in ids:
                     with self.subTest(id=id):
                         page.locator('[data-pass="'+id+'"]').click();page.wait_for_function('JPRail.camera.whenIdle()')

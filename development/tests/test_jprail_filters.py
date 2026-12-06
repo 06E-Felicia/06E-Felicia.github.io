@@ -127,6 +127,125 @@ class FilterBrowser(unittest.TestCase):
         page.wait_for_function('JPRail.camera.whenIdle()')
         page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
 
+    def test_pass_operator_sections_list_joint_tickets_and_all_subway_cities(self):
+        page=self.page()
+        picker=page.locator('#operatorFilter')
+        self.assertEqual(picker.locator('optgroup').evaluate_all('(groups)=>groups.map(g=>g.label)'),['JR','私铁','地铁'])
+        def cards(value):
+            picker.select_option(value)
+            return set(page.locator('.pass-card').evaluate_all('(cards)=>cards.map(c=>c.dataset.pass)'))
+
+        hokkaido=cards('jr:北海道旅客鉄道')
+        self.assertTrue({'japan','hokkaido','east-hokkaido'}<=hokkaido)
+        self.assertNotIn('kansai-wide',hokkaido)
+        self.assertIn('east-hokkaido',cards('jr:東日本旅客鉄道'))
+        self.assertEqual(cards('private:東武鉄道'),{'greater-tokyo','nikko-all','nikko-heritage','kawagoe'})
+        self.assertIn('keihan-metro',cards('private:京阪電気鉄道'))
+        self.assertIn('keihan-metro',cards('subway:大阪'))
+        self.assertIn('kansai-lite',cards('subway:神户'))
+        self.assertNotIn('kansai-lite',cards('subway:京都'))
+        self.assertIn('sendai',cards('subway:仙台'))
+        self.assertTrue({'subway-tokyo-tourist','subway-tokyo-toei-day'}<=cards('subway:东京'))
+        self.assertIn('greater-tokyo',cards('subway:横滨'))
+        self.assertNotIn('subway-tokyo-tourist',cards('subway:横滨'))
+        self.assertEqual(picker.locator('optgroup[label="地铁"] option').count(),10)
+        for city in ['札幌','仙台','东京','横滨','名古屋','京都','大阪','神户','福冈']:
+            self.assertTrue(cards('subway:'+city),city)
+        self.assertEqual(self.errors,[])
+
+    def test_subway_colors_and_visibility_in_both_route_layers(self):
+        page=self.page()
+        expected={
+            '札幌市|東西線':'#EE7900',
+            '東京地下鉄|3号線銀座線':'#FF9500',
+            '東京地下鉄|4号線丸ノ内線分岐線':'#F62E36',
+            '東京都|12号線大江戸線':'#B6007A',
+            '横浜市|1号線':'#006CB7',
+            '横浜市|3号線':'#006CB7',
+            '大阪市高速電気軌道|4号線(中央線)':'#008B50',
+            '福岡市|3号線(七隈線)':'#008859',
+        }
+        self.assertEqual(page.evaluate('JPRail.state.colorLegend.filter(l=>l.id.startsWith("subway:")).length'),41)
+        layers=page.evaluate('''()=>Object.fromEntries([...JPRail.state.layers.values()].flatMap(layer=>
+          layer.getLayers().map(({feature:{properties:p},options})=>[p.operator+'|'+p.name,options.color])))''')
+        self.assertEqual({key:layers[key] for key in expected},expected)
+        self.assertEqual(layers['東京都|荒川線'],'#343c39')
+        self.assertEqual(layers['東葉高速鉄道|東葉高速線'],'#5AB55C')
+
+        for id, operators in {
+            'sendai':{'仙台市'},
+            'keihan-metro':{'大阪市高速電気軌道'},
+            'kansai-lite':{'大阪市高速電気軌道','神戸市'},
+            'greater-tokyo':{'東京地下鉄','東京都','横浜市'},
+        }.items():
+            page.locator(f'[data-pass="{id}"]').click()
+            self.assertEqual(set(page.evaluate(
+                'JPRail.state.displayed.filter(JPRail.subways.forFeature).map(f=>f.properties.operator)'
+            )),operators)
+        page.locator('[data-pass="subway-tokyo-tourist"]').click()
+        self.assertEqual(page.evaluate('JPRail.state.displayed.length'),14)
+        page.locator('#durationChoice').select_option('2')
+        self.assertIn('72 小时',page.locator('#dateResult').inner_text())
+        page.locator('#showSubway').uncheck()
+        self.assertEqual(page.evaluate('JPRail.state.selected'),'subway-tokyo-tourist')
+        self.assertTrue(page.evaluate('''()=>JPRail.state.displayed.length===0 &&
+          JPRail.state.paintContextFeatures.every(f=>!JPRail.subways.forFeature(f)) &&
+          JPRail.state.stationPool.every(s=>!JPRail.subways.forStation(s))'''))
+        self.assertIn('subway=off',page.url)
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_function('window.JPRail?.state.stations.length>0')
+        self.assertFalse(page.locator('#showSubway').is_checked())
+        self.assertEqual(page.evaluate('JPRail.state.selected'),'subway-tokyo-tourist')
+        page.locator('[data-pass="subway-tokyo-metro24"]').click()
+        self.assertTrue(page.locator('#showSubway').is_checked())
+        self.assertEqual(page.evaluate('JPRail.state.displayed.length'),10)
+        page.locator('#resetView').click()
+        page.evaluate('JPRail.camera.setView([35.68,139.76],8)')
+        page.locator('#infrastructure').check()
+        self.assertTrue(page.evaluate('JPRail.state.facilityColorOverlay.getLayers().some(l=>l.options.color==="#FF9500")'))
+        page.locator('#showSubway').uncheck()
+        self.assertTrue(page.locator('#infrastructure').is_disabled())
+        self.assertEqual(page.locator('#map .leaflet-railInfrastructure-pane img').count(),0)
+        self.assertEqual(self.errors,[])
+
+    def test_every_new_subway_pass_and_station_limits_at_both_zoom_levels(self):
+        from development.tests.test_jprail_audit import RenderedCatalogue
+        checker=RenderedCatalogue('test_every_pass_and_continuous_zoom')
+        page=self.page()
+        passes=json.loads((DATA/'subway-passes.json').read_text())['passes']
+        lines=json.loads((DATA/'subway-lines.json').read_text())['systems']
+        systems={s['id']:s for s in lines}
+        for product in passes:
+            id=product['id']
+            with self.subTest(pass_id=id):
+                page.locator(f'[data-pass="{id}"]').click()
+                center=page.evaluate('JPRail.map.getCenter()')
+                expected={(s['operator'],track) for sid in product['systemIds'] for s in [systems[sid]]
+                          for line in s['lines'] for track in line['tracks']}
+                if product.get('sections') and not product.get('fullLinesExcept'):
+                    expected={tuple(section[:2]) for section in product['sections']}
+                for zoom,level in [(8,'overview'),(12,'detail')]:
+                    page.evaluate('([center,z])=>JPRail.camera.setView(center,z)',[center,zoom])
+                    page.wait_for_function('(level)=>JPRail.state.detailStatus===level',arg=level)
+                    self.settle(page)
+                    routes=page.evaluate('JPRail.state.displayed.map(f=>[f.properties.operator,f.properties.name])')
+                    self.assertEqual({tuple(route) for route in routes},expected)
+                    checker.check_rendered_layers(page)
+                    names=set(page.evaluate('JPRail.state.stationPool.map(s=>s[0])'))
+                    self.assertFalse(names.intersection(product.get('throughStops',[])))
+                    if id=='subway-osaka-eco':
+                        self.assertIn('コスモスクエア',names)
+                        self.assertNotIn('夢洲',names)
+                    if id=='subway-osaka-30h':
+                        self.assertIn('夢洲',names)
+                    if id.startswith('subway-yokohama-minato'):
+                        self.assertNotIn('蒔田',names)
+                        self.assertEqual('新横浜' in names,id.endswith('-wide'))
+                    pins=page.evaluate('JPRail.state.pinnedStations.map(p=>p.name)')
+                    self.assertEqual(set(pins),set(product.get('boundaryStops',[])))
+                self.assertIn(f"¥{product['fares'][0][1]:,}",page.locator('.price-section').inner_text())
+        self.assertEqual(self.errors,[])
+
     def test_operator_union_pass_exclusion_and_url_round_trip(self):
         page=self.page(query='?pass=hokuriku')
         self.assertTrue(page.locator('#detailPanel').is_visible())
