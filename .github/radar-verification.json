@@ -1,17 +1,15 @@
 {
   "cases": 0,
-  "incomplete": 3,
+  "incomplete": 4,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1796639968,
-    "last_scan": 1796639040,
-    "last_wet": [
-      "龙华区"
-    ],
+    "issue": 1796687203,
+    "last_scan": 1796686200,
+    "last_wet": [],
     "districts": [
       "光明区",
       "南山区",
@@ -21,6 +19,7 @@
       "盐田区",
       "福田区",
       "罗湖区",
+      "龙华区",
       "龙岗区"
     ],
     "arrived": {},
