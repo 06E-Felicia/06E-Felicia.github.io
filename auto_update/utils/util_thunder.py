@@ -137,8 +137,9 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
                                   if w.get("title") and w.get("type") in {"台风", "暴雨", "雷雨大风", "冰雹", "雷电"}]
     ongoing = {d: state for d, state in radar.get("coverage", {}).items()
                if state in {"持续覆盖", "回波再次覆盖"}}
-    cores = radar.get("core_arrivals", {})
-    if not arrivals and not ongoing and not cores and not radar.get("core_wet"):
+    red_arrivals = radar.get("red_arrivals", {})
+    red_wet = radar.get("red_wet", [])
+    if not any((arrivals, ongoing, red_arrivals, red_wet)):
         return result
     # Bulletin text can provide context only after a radar track reaches Shenzhen.
     notices = []
@@ -149,22 +150,22 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
         end = now + timedelta(minutes=late)
         label = "提前一小时以上" if early >= 60 else "临近"
         motion_note = "按相邻扫描的回波扩展趋势推算" if speed < 8 else f"估计移速 {speed} km/h"
-        notices.append({"title": f"{district} · {label}降水提醒", "district": district,
+        notices.append({"title": f"{district} · {label}降水提醒", "district": district, "echo_color": "yellow",
                         "arrival_start": timestamp(start), "arrival_end": timestamp(end),
                         "message": f"预计 {start:%H:%M}–{end:%H:%M} 回波到达区内代表点，"
                                    f"距本次分析 {early}–{late} 分钟，{motion_note}。"})
-    for district, (early, late, speed) in sorted(cores.items()):
+    for district, (early, late, speed) in sorted(red_arrivals.items()):
         start, end = now + timedelta(minutes=early), now + timedelta(minutes=late)
         motion_note = "扩展至区内代表点" if speed < 8 else f"移入，估计移速 {speed} km/h"
-        notices.append({"title": f"{district} · 强回波核心预计覆盖", "district": district, "core": True,
-                        "arrival_start": timestamp(start), "arrival_end": timestamp(end),
-                        "message": f"强色阶回波预计 {start:%H:%M}–{end:%H:%M} {motion_note}。"})
-    for district in radar.get("core_wet", []):
-        notices.append({"title": f"{district} · 强回波核心覆盖", "district": district, "ongoing": True,
-                        "arrival_end": timestamp(scan_deadline),
-                        "message": "最新扫描中，区内代表点已被强色阶回波覆盖。"})
+        notices.append({"title": f"{district} · 红波预计覆盖", "district": district,
+                        "echo_color": "red", "arrival_start": timestamp(start), "arrival_end": timestamp(end),
+                        "message": f"红波预计 {start:%H:%M}–{end:%H:%M} {motion_note}。"})
+    for district in red_wet:
+        notices.append({"title": f"{district} · 红波影响中", "district": district,
+                        "ongoing": True, "echo_color": "red", "arrival_end": timestamp(scan_deadline),
+                        "message": "最新扫描中，区内代表点已被红波覆盖。"})
     for district, state in sorted(ongoing.items()):
-        notices.append({"title": f"{district} · {state}", "district": district, "ongoing": True,
+        notices.append({"title": f"{district} · {state}", "district": district, "ongoing": True, "echo_color": "yellow",
                         "arrival_end": timestamp(scan_deadline),
                         "message": "同一代表点过去36分钟各可用扫描时次出现回波。" if state == "持续覆盖"
                                    else "同一代表点先后出现两段回波，中间至少两次扫描出现间歇。"})
@@ -177,6 +178,7 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
         notices.append({"title": f"背景 · {title}", "message": message})
     expires = min(scan_deadline,
                   max(parse_time(n["arrival_end"]) for n in notices if n.get("district")))
+    event_id = "radar-" + "|".join("-".join(sorted(group)) for group in (arrivals, ongoing, red_arrivals, red_wet))
     result.update(enabled=True, status="radar_nowcast", valid_until=timestamp(expires),
-                  arrivals=arrivals, event_id="radar-" + "-".join(sorted(arrivals)) + "|" + "-".join(sorted(ongoing)) + "|" + "-".join(sorted(cores)) + "|" + "-".join(radar.get("core_wet", [])), notices=notices)
+                  arrivals=arrivals, event_id=event_id, notices=notices)
     return result

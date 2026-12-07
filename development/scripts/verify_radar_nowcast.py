@@ -22,6 +22,8 @@ from auto_update.utils import south_china_radar as south
 
 PRD_BOX = (111.68321, 19.98259, 116.66013, 24.58614)
 BANDS = {"all": (1, 120), "long": (60, 120)}
+HKO_MAP_SIDE = 400
+HKO_MAP_KM_PIXEL = 256 / (HKO_MAP_SIDE/2)
 
 
 def frame_bytes(at, directory=None):
@@ -67,6 +69,29 @@ def hkust_pixels(coordinates):
     # Using the displayed range rings and the HKO radar site. This is a
     # local approximation in the domain and is only for archive comparison.
     return (np.asarray(coordinates)-[114.172, 22.285])*[96., -104.2] + [239.5, 239.5]
+
+
+def decode_hko_map(data):
+    """Read a 256-km HKO event animation frame without a lightning layer."""
+    with Image.open(io.BytesIO(data)) as image:
+        if image.size != (577, HKO_MAP_SIDE):
+            raise ValueError("Unexpected HKO event frame dimensions")
+        rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    palette = rgb[[136,152,167,182,198,213,229,245,260,276,292,307,322,338,354,369], 459]
+    if np.max(np.abs(palette[-1] - [0,200,250])) > 18:
+        raise ValueError("Unexpected HKO event frame rain-rate legend")
+    pane = rgb[:, :HKO_MAP_SIDE]
+    masks = []
+    for colors in (palette[:12], palette[:7]):  # 3 and 30 mm/h as proxies for yellow and red.
+        matches = np.zeros(pane.shape[:2], dtype=bool)
+        for color in colors:
+            matches |= abs(pane-color).max(axis=2) <= 18
+        masks.append(ndimage.gaussian_filter(matches.astype(np.float32), .85) >= .32)
+    return masks
+
+
+def hko_map_pixels(coordinates):
+    return (hkust_pixels(coordinates)+.5) * (HKO_MAP_SIDE/480) - .5
 
 
 def first_arrivals(observations, districts, cadence=6):
@@ -174,7 +199,7 @@ def main():
     parser.add_argument("--step", type=int, default=180, help="Minutes between replays")
     parser.add_argument("--lag", type=int, default=0, help="Minutes from scan to issuance")
     parser.add_argument("--region", choices=("shenzhen", "prd"), default="shenzhen")
-    parser.add_argument("--source", choices=("nmc", "hko", "hkust"), default="nmc")
+    parser.add_argument("--source", choices=("nmc", "hko", "hko-map", "hkust"), default="nmc")
     parser.add_argument("--frames-dir", type=Path, help="Directory of YYYYMMDDHHMM.png files in HKT (HKO also needs box.json)")
     parser.add_argument("--baseline", type=Path, help="Path to a previous radar_nowcast.py")
     args = parser.parse_args()
@@ -186,6 +211,8 @@ def main():
     issues = sorted({at + timedelta(minutes=i*args.step) for at in starts for i in range(args.cases)})
     if args.source == "hkust" and (not args.frames_dir or args.step % 12 or any(at.minute % 12 for at in starts)):
         parser.error("HKUST needs local archive frames and exact 12-minute time steps")
+    if args.source == "hko-map" and not args.frames_dir:
+        parser.error("HKO event animation frames must be saved in --frames-dir")
     if args.source != "hko":
         box = PRD_BOX
     elif args.frames_dir:
@@ -205,17 +232,21 @@ def main():
             return radar.decode_layers(frame_bytes(at, args.frames_dir))
         if args.source == "hkust":
             return decode_hkust(frame_bytes(at, args.frames_dir))
+        if args.source == "hko-map":
+            return decode_hko_map(frame_bytes(at, args.frames_dir))
         if args.frames_dir:
             data = frame_bytes(at, args.frames_dir)
         else:
             utc = at.astimezone(timezone.utc)
             endpoint = "https://eia-data.com/wp-json/api/get?url=%2Fradar%2Fframe&is_image=1&product=ASCN&time="
             data = radar.fetch(endpoint + utc.strftime("%Y%m%d%H%M"))
-        return south.decode_layers(data, archived=True)
+        return south.decode_layers(data, archived=True, core_colors=south.RED_PALETTE)
 
     projection = {"project": south.target_pixels, "km": south.KM_PIXEL} if args.source == "nmc" else {}
     if args.source == "hkust":
         projection = {"project": hkust_pixels, "km": 256/240, "cadence": 12}
+    if args.source == "hko-map":
+        projection = {"project": hko_map_pixels, "km": HKO_MAP_KM_PIXEL}
     result = evaluate(issues, box, load, predictors, args.lag, args.region, **projection)
     result["source"] = args.source
     print(json.dumps(result, ensure_ascii=False))

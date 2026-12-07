@@ -14,7 +14,7 @@ from . import south_china_radar as south
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage, signal
+from scipy import ndimage, signal, spatial
 
 BASE = "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/"
 INDEX = BASE + "R4_GIS_server_Radar_256.kml"
@@ -136,27 +136,158 @@ def coherent_motion(mask, top, left, history, km_pixel):
     return velocity[:, best[0], best[1]], float(objective[best])
 
 
-def echo_systems(grid, km_pixel):
+def split_echo_sections(pixels, km_pixel):
+    """Separate large branches across resolved gaps while retaining compact systems."""
+    if len(pixels) < 2:
+        yield pixels
+        return
+    centered = pixels - pixels.mean(axis=0)
+    _, spread, directions = np.linalg.svd(centered, full_matrices=False)
+    main, across = directions
+    if np.ptp(centered @ main)*km_pixel < 65:
+        yield pixels
+        return
+    top, left, mask = section_mask(pixels)
+    components, count = ndimage.label(mask, structure=np.ones((3, 3)))
+    if count == 1:
+        yield pixels
+        return
+    x, y = pixels.T
+    membership = components[y-top, x-left]
+    component_sizes = np.bincount(membership)
+    candidates = [across, main, np.array([1., 0.]), np.array([0., 1.])]
+    # The combined principal axis can be skewed by two adjacent slanted bands.
+    for identifier in component_sizes.argsort()[-3:]:
+        if component_sizes[identifier]*km_pixel**2 < 24:
+            continue
+        branch = pixels[membership == identifier]
+        if len(branch) >= 2:
+            _, _, axes = np.linalg.svd(branch-branch.mean(axis=0), full_matrices=False)
+            candidates.append(axes[1])
+    best = None
+    min_pixels = math.ceil(12/km_pixel**2)
+    linear = spread[0] >= 2.8*max(spread[1], 1)
+    for direction in candidates:
+        projection = centered @ direction
+        order = np.argsort(projection)
+        gaps = (np.diff(projection[order]) - abs(direction).sum()) * km_pixel
+        gaps[:min_pixels-1] = 0
+        if min_pixels > 1:
+            gaps[-(min_pixels-1):] = 0
+        cut = int(gaps.argmax())
+        # Retain the usual breaks along one straight squall line.
+        minimum = 15 if linear and abs(direction @ main) > .75 else 10
+        if gaps[cut] >= minimum and (best is None or gaps[cut] > best[0]):
+            best = gaps[cut], order[:cut+1], order[cut+1:]
+    if best is None:
+        yield pixels
+    else:
+        for indices in best[1:]:
+            yield from split_echo_sections(pixels[indices], km_pixel)
+
+
+def section_mask(points):
+    left, top = map(int, points.min(axis=0))
+    width, height = map(int, points.max(axis=0) + 1 - (left, top))
+    mask = np.zeros((height, width), dtype=bool)
+    mask[points[:, 1]-top, points[:, 0]-left] = True
+    return top, left, mask
+
+
+def echo_systems(grid, km_pixel, *, split=True):
     """Associate cells separated by no more than about 20 km of clear air."""
     if not grid.any():
         return np.zeros(grid.shape, dtype=np.int32), {}
     neighborhood = ndimage.distance_transform_edt(~grid) <= 10 / km_pixel
-    associated, _ = ndimage.label(neighborhood, structure=np.ones((3, 3)))
+    associated, latest_identifier = ndimage.label(neighborhood, structure=np.ones((3, 3)))
     labels = np.where(grid, associated, 0)
     systems = {}
     for identifier, box in enumerate(ndimage.find_objects(labels), 1):
+        if box is None:
+            continue
         rows, columns = box
         mask = labels[box] == identifier
         if mask.sum() * km_pixel**2 < 12:
             continue
-        _, cells = ndimage.label(mask, structure=np.ones((3, 3)))
         y, x = np.nonzero(mask)
-        variance = np.linalg.svd(np.column_stack((x-x.mean(), y-y.mean())), compute_uv=False)
-        is_line = max(mask.shape)*km_pixel >= 55 and variance[0] >= 2.8*max(variance[1], 1)
-        if is_line or cells > 1:
-            kind = "线状回波系统" if is_line else "多单体回波"
-            systems[identifier] = (rows.start, columns.start, mask, kind, cells)
+        pixels = np.column_stack((x+columns.start, y+rows.start))
+        sections = split_echo_sections(pixels, km_pixel) if split else (pixels,)
+        for section, points in enumerate(sections):
+            x, y = points.T
+            top, left, local = section_mask(points)
+            if section:
+                latest_identifier += 1
+                labels[y, x] = latest_identifier
+            else:
+                labels[y, x] = identifier
+            _, cells = ndimage.label(local, structure=np.ones((3, 3)))
+            centered = points - points.mean(axis=0)
+            variance = np.linalg.svd(centered, compute_uv=False)
+            is_line = (len(variance)>1 and max(local.shape)*km_pixel >= 55
+                       and variance[0] >= 2.8*max(variance[1], 1))
+            if is_line or cells > 1:
+                kind = "线状回波系统" if is_line else "多单体回波"
+                systems[labels[y[0], x[0]]] = (top, left, local, kind, cells)
     return labels, systems
+
+
+def oriented_box(top, left, mask, pad=2):
+    """The minimum-area rectangle containing the occupied radar pixels."""
+    rows = np.flatnonzero(mask.any(axis=1))
+    active = mask[rows]
+    west = active.argmax(axis=1) + left
+    east = mask.shape[1] - active[:, ::-1].argmax(axis=1) + left
+    y = rows + top
+    corners = np.column_stack((np.r_[west, east, east, west], np.r_[y, y, y+1, y+1]))
+    hull = corners[spatial.ConvexHull(corners).vertices]
+    edges = np.roll(hull, -1, axis=0) - hull
+    angles = np.unique(np.round(np.arctan2(edges[:, 1], edges[:, 0]) % (math.pi/2), 10))
+    best = None
+    for angle in angles:
+        c, s = math.cos(angle), math.sin(angle)
+        axes = np.array([[c, -s], [s, c]])
+        aligned = hull @ axes
+        x1, y1 = aligned.min(axis=0) - pad
+        x2, y2 = aligned.max(axis=0) + pad
+        area = (x2-x1)*(y2-y1)
+        if best is None or area < best[0]:
+            outline = np.array([[x1,y1], [x2,y1], [x2,y2], [x1,y2]]) @ axes.T
+            best = area, outline
+    return best
+
+
+def outline_sections(top, left, mask, km_pixel, depth=0):
+    """Fit separate rectangles to bends or broad, sparsely filled envelopes."""
+    area, outline = oriented_box(top, left, mask)
+    y, x = np.nonzero(mask)
+    points = np.column_stack((x+left, y+top))
+    axes = outline[1:3]-outline[:2]
+    sides = np.linalg.norm(axes, axis=1)
+    if depth >= 2 or max(sides)*km_pixel < 95 or len(points) > .58*area:
+        yield top, left, mask, outline
+        return
+    best = None
+    for axis in axes/sides[:, None]:
+        projected = points @ axis
+        for cut in np.quantile(projected, [1/3, .5, 2/3]):
+            first = projected <= cut
+            if min(first.sum(), (~first).sum()) < .22*len(points):
+                continue
+            pieces = [section_mask(points[side]) for side in (first, ~first)]
+            combined = sum(oriented_box(*piece)[0] for piece in pieces)
+            if combined < .80*area and (best is None or combined < best[0]):
+                best = combined, pieces
+    if best is None:
+        yield top, left, mask, outline
+    else:
+        for piece in best[1]:
+            yield from outline_sections(*piece, km_pixel, depth+1)
+
+
+def representative_motion(tracks):
+    motions = np.array([(t["vx"], t["vy"]) for t in tracks])
+    median = np.median(motions, axis=0)
+    return motions[np.argmin(np.linalg.norm(motions-median, axis=1))]
 
 
 def map_tracks(vectors, core_vectors, grouping, km_pixel):
@@ -174,21 +305,52 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel):
                 separate[key].append({k: v for k, v in track.items() if k not in {"anchor", "whole_system"}})
     for identifier, group in members.items():
         top, left, mask, kind, cells = systems[identifier]
-        height, width = mask.shape
         system_fit = [t for key, t in group if key == "vectors" and t["whole_system"]]
         candidates = system_fit or [t for key, t in group if key == "vectors"] or [t for _, t in group]
-        motions = np.array([(t["vx"], t["vy"]) for t in candidates])
-        median = np.median(motions, axis=0)
-        velocity = motions[np.argmin(np.linalg.norm(motions-median, axis=1))]
-        separate["system_vectors"].append({
-            "x": left+width/2, "y": top+height/2,
-            "vx": float(velocity[0]), "vy": float(velocity[1]),
-            "speed": round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
-            "type": kind, "cells": cells,
-            "box": [left, top, width, height],
-            "strong": any(key == "core_vectors" for key, _ in group),
-        })
+        parent_motion = representative_motion(candidates)
+        sections = list(outline_sections(top, left, mask, km_pixel))
+        for top, left, section, outline in sections:
+            height, width = section.shape
+            near = []
+            for key, track in group:
+                y, x = track["anchor"]
+                if 0 <= y-top < height and 0 <= x-left < width and section[y-top, x-left]:
+                    near.append((key, track))
+            local_fit = [t for key, t in near if key == "vectors" and not t["whole_system"]]
+            velocity = representative_motion(local_fit) if len(sections) > 1 and len(local_fit) >= 2 else parent_motion
+            x, y = outline.mean(axis=0)
+            separate["system_vectors"].append({
+                "x": round(float(x), 2), "y": round(float(y), 2),
+                "vx": float(velocity[0]), "vy": float(velocity[1]),
+                "speed": round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
+                "type": kind, "cells": cells,
+                "box": [left, top, width, height],
+                "outline": outline.round(2).tolist(),
+                "strong": any(key == "core_vectors" for key, _ in near),
+            })
     return separate
+
+
+def arrow_path(track):
+    center = np.array([track["x"], track["y"]])
+    velocity = np.array([track["vx"], track["vy"]])
+    speed = np.linalg.norm(velocity)
+    if not speed:
+        return None
+    forward = velocity/speed
+    outline = track.get("outline")
+    if outline is None:
+        left, top, width, height = track["footprint"]
+        outline = [[left, top], [left+width, top], [left+width, top+height], [left, top+height]]
+    outline = np.asarray(outline)
+    # Restrict the ray to the interior side of each clockwise screen edge.
+    edges = np.roll(outline, -1, axis=0) - outline
+    normals = edges[:, [1, 0]] * [1, -1]
+    rate = normals @ forward
+    exit_edges = rate > 1e-8
+    edge_distance = ((outline-center)*normals).sum(axis=1)[exit_edges]/rate[exit_edges]
+    start = center + (max(0., edge_distance.min())+4)*forward
+    return np.r_[start, start+30*velocity].round(2).tolist()
 
 
 def band_tiles(top, left, mask):
@@ -310,7 +472,7 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
     dry_indices = {d: np.flatnonzero(districts == d) for d in sorted(set(districts)-wet)}
     sample_times = np.arange(0, 124, 3)
     support = {lag: ndimage.maximum_filter(history[lag], size=3) for lag in (12, 24)}
-    _, systems = grouping if grouping is not None else echo_systems(grids[-1], km_pixel)
+    _, systems = grouping if grouping is not None else echo_systems(grids[-1], km_pixel, split=False)
     # Also match the joined system when individually small or deforming cells
     # share a motion. Retain the original echo footprint, including its gaps.
     joined = ((top, left, mask, kind) for top, left, mask, kind, cells in systems.values() if cells > 1)
@@ -375,6 +537,7 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
                 "x": round(left+cx+.5, 2), "y": round(top+cy+.5, 2),
                 "vx": round(float(velocity[0]), 4), "vy": round(float(velocity[1]), 4),
                 "type": kind, "speed": round(speed*km_pixel*60, 1),
+                "footprint": [left, top, mask.shape[1], mask.shape[0]],
                 "anchor": (top+seed_y, left+seed_x), "whole_system": whole_system})
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
@@ -419,6 +582,9 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
                 margin = np.minimum(times*growth, 3/km_pixel)
                 hit |= in_pad & (times[:, None] <= 24) & (dist <= margin[:, None])
             persistent = hit[:-1] & hit[1:]
+            # A track already arriving at analysis time may still cover the
+            # point after publication. Ignore only coverage that has passed.
+            persistent[times[:-1] < age+1] = False
             first = np.where(persistent.any(axis=0), persistent.argmax(axis=0), len(times))
             for district, idx in dry_indices.items():
                 onset = first[idx].min()
@@ -440,7 +606,7 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
     return arrivals, tracks, sorted(wet)
 
 
-def run(now):
+def load_scans(now):
     entries = south.frames_from_page(fetch(south.INDEX))
     if not entries:
         raise ValueError("ASCN radar index empty")
@@ -455,31 +621,48 @@ def run(now):
     selected = [entries[times[m]] for m in [*minutes, 0]]
     with ThreadPoolExecutor(max_workers=4) as pool:
         images = list(pool.map(fetch, selected))
+    return at, minutes, images, entries[at]
+
+
+def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, origin=(0, 0)):
+    details = {"coverage": contact_history(grids, points, districts)}
+    arrivals, tracks, wet = predict(grids, minutes, points, districts, km_pixel, age, details)
+    red_details = {}
+    red_arrivals, _, red_wet = predict(red_grids, minutes, points, districts, km_pixel, age, red_details)
+    # Display cuts must not introduce new forecast tracks or widen warnings.
+    display_groups = echo_systems(grids[-1], km_pixel)
+    mapped = map_tracks(details.get("vectors", []), red_details.get("vectors", []), display_groups, km_pixel)
+    for layer in mapped.values():
+        for track in layer:
+            track["x"] += origin[0]
+            track["y"] += origin[1]
+            bounds = track.get("box", track.get("footprint"))
+            bounds[0] += origin[0]
+            bounds[1] += origin[1]
+            if "outline" in track:
+                track["outline"] = (np.array(track["outline"])+origin).round(2).tolist()
+            track["arrow"] = arrow_path(track)
+    details.update(mapped)
+    return {**details, "km_pixel": km_pixel, "red_arrivals": red_arrivals, "red_wet": red_wet,
+            "districts": sorted(set(districts)), "frame_count": len(grids), "tracks": tracks,
+            "wet_districts": wet}, arrivals
+
+
+def analyze_scans(now, at, minutes, images, image_url):
     stations = json.loads(TARGETS.read_text())["stations"]
     points = south.target_pixels([(s["lon"], s["lat"]) for s in stations])
     districts = np.array([s["district"] for s in stations])
-    grids, cores = zip(*(south.decode_layers(img) for img in images))
-    details = {"coverage": contact_history(grids, points, districts)}
-    grouping = echo_systems(grids[-1], south.KM_PIXEL)
-    arrivals, tracks, wet = predict(grids, minutes, points, districts, south.KM_PIXEL, age, details, grouping=grouping)
-    core_details = {}
-    core_arrivals, _, core_wet = predict(cores, minutes, points, districts, south.KM_PIXEL, age, core_details)
-    mapped = map_tracks(details.get("vectors", []), core_details.get("vectors", []), grouping, south.KM_PIXEL)
-    for layer in mapped.values():
-        for track in layer:
-            track["x"] += south.CROP[0]
-            track["y"] += south.CROP[1]
-            if "box" in track:
-                track["box"][0] += south.CROP[0]
-                track["box"][1] += south.CROP[1]
-    details.update(mapped)
-    return {**details, "product": "ASCN", "image": entries[at], "observed_at": at.astimezone(HKT).isoformat(),
+    grids, red_grids = zip(*(south.decode_layers(img, core_colors=south.RED_PALETTE) for img in images))
+    age = (now-at).total_seconds()/60
+    details, arrivals = analyze_grids(grids, red_grids, minutes, points, districts, south.KM_PIXEL, age, south.CROP[:2])
+    return {**details, "product": "ASCN", "image": image_url, "observed_at": at.astimezone(HKT).isoformat(),
             "source_url": south.INDEX, "image_size": [south.IMAGE_WIDTH, south.IMAGE_HEIGHT],
             "image_view": south.display_view(),
-            "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat(),
-            "km_pixel": south.KM_PIXEL, "core_arrivals": core_arrivals, "core_wet": core_wet,
-            "districts": sorted(set(districts)), "frame_count": len(selected), "tracks": tracks,
-            "wet_districts": wet}, arrivals
+            "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat()}, arrivals
+
+
+def run(now):
+    return analyze_scans(now, *load_scans(now))
 
 
 def update_verification(previous, result, district_names):

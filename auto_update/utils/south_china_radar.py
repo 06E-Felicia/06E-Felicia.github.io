@@ -26,6 +26,7 @@ PALETTE = np.array([
 # NMC ASCN legend bins increase by 5 dBZ, beginning at 15 here.
 FORECAST_PALETTE = PALETTE[3:]  # Yellow, 30 dBZ and above.
 CORE_PALETTE = PALETTE[5:]  # Orange, 40 dBZ and above.
+RED_PALETTE = PALETTE[6:]  # Red or a higher color on the radar scale.
 FRAME_URL = re.compile(
     r'https://image\.nmc\.cn/product/\d{4}/\d{2}/\d{2}/RDCP/'
     r'SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_(\d{12})\d{5}\.PNG'
@@ -54,7 +55,7 @@ def display_view():
     return [round(center[0])-radius, round(center[1])-radius, 2*radius, 2*radius]
 
 
-def decode_layers(data, archived=False):
+def decode_layers(data, archived=False, *, core_colors=CORE_PALETTE):
     with Image.open(io.BytesIO(data)) as image:
         if image.format != "PNG" or image.size not in ((990, 959), (990, 958)):
             raise ValueError("Unexpected ASCN image format")
@@ -66,7 +67,7 @@ def decode_layers(data, archived=False):
             raise ValueError("Unexpected ASCN reflectivity legend")
         rgb = np.asarray(image.convert("RGB").crop(CROP), dtype=np.int16)
     masks = []
-    for colors in (FORECAST_PALETTE, CORE_PALETTE):
+    for colors in (FORECAST_PALETTE, core_colors):
         match = np.zeros(rgb.shape[:2], dtype=bool)
         for color in colors:
             delta = abs(rgb - color)

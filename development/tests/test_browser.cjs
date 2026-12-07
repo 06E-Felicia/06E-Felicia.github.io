@@ -23,12 +23,21 @@ const { chromium } = require('playwright');
             generated_at: '2026-05-20T12:05:00+08:00', valid_until: '2026-05-20T12:49:00+08:00',
             settings: fixture.THUNDER_MONITOR_CONFIG,
             notices: [{ district: '福田区', title: '福田区降水提醒', message: '隔离测试 · 回波预计移入',
-                arrival_start: '2026-05-20T13:10:00+08:00', arrival_end: '2026-05-20T13:30:00+08:00' }],
+                arrival_start: '2026-05-20T13:10:00+08:00', arrival_end: '2026-05-20T13:30:00+08:00' },
+                { district: '南山区', echo_color: 'red', message: '红波预计 12:40–12:50 移入。',
+                    arrival_start: '2026-05-20T12:40:00+08:00', arrival_end: '2026-05-20T12:50:00+08:00' }],
             radar: { observed_at: '2026-05-20T12:00:00+08:00', product: 'ASCN', image_size: [990,959], image_view: [579,171,294,294],
                 km_pixel: 1.36, system_vectors: [{
-                    x:720,y:320,vx:.3,vy:-.2,speed:29.4,type:'多单体回波',cells:3,box:[690,300,60,40]
+                    x:720,y:320,vx:.3,vy:-.2,speed:29.4,type:'多单体回波',cells:3,box:[690,300,60,40],
+                    outline:[[692,320],[744,298],[752,319],[700,341]],arrow:[754,306,763,300]
                 }],
-                image: 'https://image.nmc.cn/product/test.PNG', districts: ['福田区'] }
+                core_vectors: [
+                    {x:640,y:320,vx:0,vy:-.25,speed:20.4,type:'强回波核心',footprint:[630,315,20,10]},
+                    {x:751,y:300,vx:.2,vy:-.2,speed:23.1}
+                ],
+                image: 'https://image.nmc.cn/product/test.PNG',
+                districts: ['福田区', '南山区', '罗湖区', '龙华区', '宝安区'],
+                wet_districts: ['南山区', '罗湖区', '龙华区'], red_wet: ['罗湖区'] }
         };
         const root = process.cwd();
         await page.route('**/*', async route => {
@@ -56,15 +65,58 @@ const { chromium } = require('playwright');
         await page.locator('#thunder-overlay').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#thunder-mode, .thunder-control').count(), 0, 'no visitor switch');
         assert.match(await page.locator('#thunder-evidence').innerText(), /福田区 · 提前一小时以上/);
+        assert.match(await page.locator('#thunder-evidence').innerText(), /南山区 · 红波/);
         assert.equal(await page.locator('#thunder-overlay .maps figure').count(), 2);
         await page.locator('#thunder-overlay #district-map path').first().waitFor();
         assert.equal(await page.locator('#basemap').isVisible(), false);
         assert.equal(await page.locator('#vectors').getAttribute('viewBox'), '579 171 294 294');
         assert.equal(await page.locator('#radar-raster').getAttribute('viewBox'), '579 171 294 294');
         assert.equal(await page.locator('#scan').getAttribute('width'), '990');
-        assert.equal(await page.locator('#vectors line[marker-end]').getAttribute('x2'), '729');
-        assert.equal(await page.locator('#vectors rect[stroke-dasharray]').count(), 1);
-        assert.equal(await page.locator('#vectors text').filter({hasText:'多单体回波'}).count(), 1);
+        const arrows = page.locator('#vectors line[marker-end]');
+        assert.equal(await arrows.count(), 3);
+        const [coreArrow, , groupArrow] = await arrows.evaluateAll(lines => lines.map(line =>
+            ['x1','x2','y1','y2','stroke'].map(key => line.getAttribute(key))));
+        assert.equal(coreArrow[0], coreArrow[1]);
+        assert.equal(Number(coreArrow[2]), 311);
+        assert.equal(Number(coreArrow[3]), 303.5);
+        assert.ok(Number(groupArrow[0]) > 753 || Number(groupArrow[2]) < 297);
+        assert.equal(Number(groupArrow[1])-Number(groupArrow[0]), 9);
+        assert.equal(Number(groupArrow[3])-Number(groupArrow[2]), -6);
+        assert.ok([coreArrow, groupArrow].every(arrow => arrow[4] === '#000'));
+        assert.equal(await page.locator('#radar-arrow-head path').getAttribute('fill'), '#000');
+        const frame = page.locator('#vectors polygon[stroke-dasharray]');
+        assert.equal(await frame.count(), 1);
+        assert.equal(await frame.getAttribute('stroke'), '#000');
+        assert.equal(await frame.getAttribute('points'), '692,320 744,298 752,319 700,341');
+        assert.deepEqual(await page.locator('#vectors .radar-speed').allTextContents(), ['20.4 km/h', '23.1 km/h', '29.4 km/h']);
+        assert.ok(await page.locator('#vectors').evaluate(overlay => {
+            const arrows = [...overlay.querySelectorAll('line')].map(line => line.getBBox());
+            return [...overlay.querySelectorAll('.radar-speed')].every(label => {
+                const text = label.getBBox();
+                return arrows.every(arrow => text.x - 1 >= arrow.x + arrow.width + 6 ||
+                    text.x + text.width + 1 <= arrow.x - 6 ||
+                    text.y - 1 >= arrow.y + arrow.height + 6 ||
+                    text.y + text.height + 1 <= arrow.y - 6);
+            });
+        }), 'speed labels and their outlines avoid all arrow shafts and heads');
+        assert.equal(await page.locator('#vectors text').filter({hasText:'40 km/h'}).count(), 0);
+        assert.equal(await page.locator('#vectors text, #vectors title').filter({hasText:/多单体回波|强回波核心/}).count(), 0);
+        const district = name => page.locator('#district-map path[role="button"][aria-label^="'+name+' ·"]');
+        for (const [name, color, forecast] of [
+            ['福田区', '#d3a52c', true], ['南山区', '#c53849', true], ['罗湖区', '#c53849', false],
+            ['龙华区', '#d3a52c', false], ['宝安区', '#456878', false], ['盐田区', '#505964', false]
+        ]) {
+            assert.equal(await district(name).getAttribute('fill'), color);
+            assert.equal(await district(name).getAttribute('stroke-dasharray'), forecast ? '4 2' : null);
+        }
+        await district('南山区').focus();
+        const impact = name => page.locator('#district-map .district-impact[data-district="'+name+'"]');
+        assert.equal(await impact('南山区').textContent(), '预计 35 分钟后受影响');
+        assert.equal(await impact('福田区').textContent(), '预计 65 分钟后受影响');
+        assert.equal(await impact('罗湖区').textContent(), '影响中');
+        assert.equal(await impact('龙华区').textContent(), '影响中');
+        assert.equal(await impact('宝安区').textContent(), '');
+        assert.match(await page.locator('#district-detail').innerText(), /黄波影响中.*红波 · 预计 35 分钟后受影响/);
         assert.equal(await page.locator('#nowcast-status').count(), 0);
         assert.equal(await page.getByRole('link', {name:'预报',exact:true}).getAttribute('href'), 'forecast.html');
         await page.setViewportSize({ width: 390, height: 844 });
@@ -96,6 +148,7 @@ const { chromium } = require('playwright');
         await page.clock.runFor(14 * 60000);
         assert.equal(await page.locator('#thunder-overlay').isVisible(), true);
         assert.match(await page.locator('#thunder-evidence').innerText(), /福田区 · 临近降水/);
+        assert.equal(await impact('南山区').textContent(), '预计 21 分钟后受影响');
         await page.clock.runFor(30 * 60000);
         assert.equal(await page.locator('#thunder-overlay').isVisible(), false);
         assert.equal(await page.locator('#alert-overlay').isVisible(), true);

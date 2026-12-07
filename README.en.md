@@ -27,34 +27,28 @@ The weather pages show public data snapshots. The radar nowcast follows Flightda
 
 ### Precipitation nowcasting and verification
 
-The backend reads scans from the preceding 36 minutes. The reflectivity legend identifies yellow and stronger echoes from 30 dBZ and strong cores from 40 dBZ. Shenzhen target points use an approximate alignment to the Pearl River estuary coastline. The radar view is cropped to about 200 km around Shenzhen. Echoes, the basemap, and motion arrows share the original image’s pixel coordinates.
+The backend reads the latest 36 minutes of South China radar scans and classifies echoes using the radar legend’s yellow and red bands. Each district shows whether echoes are already present or how many minutes remain until their earliest projected arrival at a representative point. The radar covers a radius of about 200 km around Shenzhen, and target locations use an approximate registration to the Pearl River estuary.
 
-The algorithm associates neighboring cells separated by roughly 20 km or less and shows one outline and representative motion arrow for each line or dense cluster. Joint matching preserves gaps between echoes so district warnings reflect actual coverage. It also matches portions of rainbands and handles short-lived cells and persistent coverage. If independent peak matches produce an unstable trajectory, the model fits one velocity across the full overlap scores and rejects near-stationary or inconsistent solutions. Small or low-confidence matches are limited to 60 minutes, and cells supported only by the two latest scans are limited to 30 minutes. A long-lead forecast from the joint fit requires all five speed and direction perturbations to reach the same target within a 24-minute arrival window. Each scenario must reach the same representative point on two consecutive steps.
+Echo tracking retains joint matches for nearby cells, local rainband matches, and the gaps between echoes. Display boxes split at clear gaps. Broad or curved echoes can use several minimum-area rotated rectangles, with arrows starting outside the leading edge. Changes to the display boxes do not create forecast tracks. The forecast discounts publication latency and counts persistence after issuance, so an echo expected to remain over a target can still produce a short-lead arrival. Longer leads still require support from earlier scans and agreement across motion scenarios.
 
-Discontinuous lines use local matching windows. Beyond 45 minutes, line-segment forecasts keep only pixels supported by both aligned earlier scans. Compact cells apply the same rule beyond 60 minutes. Similar matching peaks favor the smaller displacement. After two consecutive periods of observed expansion, the model can project the cell edge by up to about 3 km over 24 minutes. A point is marked as experiencing renewed echo coverage when at least two scans separate two rainfall pulses and both latest scans still cover that point.
+### Historical verification
 
-### Early flood season verification
+The primary evaluation uses South China composite scans and a lightning-free HKO radar animation. The animation contains 51 scans at six-minute intervals from 03:00 to 08:00 China time on 27 July 2026, after Tropical Cyclone Noul. The supplemental 12-minute HKUST archive includes lightning symbols. Replays assume a six-minute publication delay and use withheld observations to score the first sustained echo at dry Shenzhen district points. Scores are hits / false alarms / misses. [NMC radar](https://www.nmc.cn/publish/radar/huanan.html) · [EIA radar archive](https://eia-data.com/radar/) · [HKO animation](https://www.hko.gov.hk/en/Observatorys-Blog/110710/Heavy-Rain-After-the-Storm) · [HKUST radar archive](https://envf.ust.hk/dataview/hko_radar/current/)
 
-This cross-source evaluation uses 12-minute composite images from the Hong Kong University of Science and Technology archive. The archive’s 3 and 15 mm/h color bins approximate the South China composite’s 30 and 40 dBZ thresholds. Each window uses nine forecast start times with a simulated six-minute publication delay. Withheld scans show whether the same representative point was covered persistently. The eight windows contain 72 starts. The table reports hits / false alarms / misses for the first persistent coverage of areas that were clear at the start. [HKUST radar archive](https://envf.ust.hk/dataview/hko_radar/current/)
+| Sample | Complete starts | 1–120 min, baseline → revised | 60–120 min, baseline → revised |
+| --- | ---: | --- | --- |
+| South China composite, including winter rainbands, isolated cells, and clear periods | 51 | 42 / 17 / 31 → 42 / 17 / 31 | 3 / 1 / 26 → 3 / 1 / 26 |
+| HKO animation, rainbands after Tropical Cyclone Noul | 24 | 11 / 10 / 105 → 11 / 10 / 105 | 0 / 0 / 36 → 0 / 0 / 36 |
+| HKUST archive, including squall lines, warm-sector rainstorms, and typhoon rainbands | 110 | 79 / 82 / 137 → 85 / 82 / 131 | 4 / 9 / 89 → 4 / 9 / 89 |
 
-| Event | Area | 1–120 min, baseline → revised | 60–120 min, baseline → revised |
-| --- | --- | --- | --- |
-| Bow echo, squall lines, and frontal severe convection (3 windows) | Fixed points in the Pearl River Delta | 242 / 204 / 359 → 256 / 184 / 345 | 6 / 14 / 283 → 5 / 8 / 284 |
-| Same events | Shenzhen districts | 16 / 18 / 29 → 15 / 17 / 30 | 1 / 1 / 44 → 1 / 2 / 44 |
-| Warm-sector rainstorm, 20–21 May 2026 (3 windows) | Fixed points in the Pearl River Delta | 85 / 151 / 291 → 82 / 148 / 294 | 0 / 6 / 174 → 0 / 7 / 174 |
-| Same event | Shenzhen districts | 3 / 7 / 39 → 3 / 8 / 39 | 0 / 1 / 15 → 0 / 1 / 15 |
-| Independent warm-sector rainstorm test, 4 May 2024 (2 windows) | Fixed points in the Pearl River Delta | 19 / 72 / 347 → 21 / 71 / 345 | 0 / 3 / 157 → 0 / 4 / 157 |
-| Same event | Shenzhen districts | 5 / 4 / 69 → 5 / 4 / 69 | 0 / 0 / 28 → 0 / 0 / 28 |
+For the HKO rainbands, mean arrival-time error among hits changed from 25.6 to 25.6 minutes. Many arrivals at 60–120 minutes were still missed. Missing South China scans excluded 9 starts. The radar sources differ in their color scales and map registration.
 
-For linear convection across the Pearl River Delta, the revised two-hour forecast added 14 hits and reduced false alarms by 20. Shenzhen district results were mixed, and neither warm-sector event produced a hit there at 60–120 minutes. Constructed sequences verified short-term expansion, short-range nowcasting when the latest six-minute scan is missing, discontinuous-line handling, and renewed-coverage detection. [Bow echo](https://www.hko.gov.hk/en/publica/mws/files/mws202503.pdf#page=12) · [Squall lines on 17 April 2026](https://www.weather.com.cn/video/2026/04/4597081.shtml) · [Frontal convection on 3 May](https://www.hko.gov.hk/sc/%E5%A4%A9%E6%B0%A3%E9%9A%8F%E7%AC%94/110522/%EF%BB%BF%E7%BB%86%E7%9C%8B%E6%98%A5%E6%9C%AB%E5%87%89%E6%84%8F) · [2026 Shenzhen warm-sector rainstorm](https://weather.sz.gov.cn/xingxigongkai/gongzuodongtai/content/post_12800675.html) · [2024 Shenzhen warm-sector rainstorm](https://www.sznews.com/news/content/2024-05/06/content_30917596.htm)
-
-The window start times in UTC+8 are 2025-03-15T12:36, 2026-04-17T12:36, 2026-05-03T11:36, 2026-05-20T17:36, 2026-05-21T03:36, 2026-05-21T07:36, 2024-05-04T05:36, and 2024-05-04T11:36. Save archive images as `YYYYMMDDHHMM.png` in a temporary directory. Install the dependencies in `auto_update/requirements-radar.txt`, set `RADAR_FRAMES_DIR` and `RADAR_BASELINE_FILE` to the corresponding paths, and run:
+To reproduce the animation replay, save its frames as `YYYYMMDDHHMM.png` using the displayed China time. Install `auto_update/requirements-radar.txt`, set `RADAR_FRAMES_DIR` to the frames directory, and set `RADAR_BASELINE_FILE` to the previous `auto_update/utils/radar_nowcast.py`. Use `--source nmc` for South China frames. The script emits summary statistics.
 
 ```sh
-python -B development/scripts/verify_radar_nowcast.py 2026-05-20T17:36 --step 12 --cases 9 --lag 6 --source hkust --frames-dir "$RADAR_FRAMES_DIR" --region shenzhen --baseline "$RADAR_BASELINE_FILE"
+python -B development/scripts/verify_radar_nowcast.py 2026-07-27T03:36 --step 6 --cases 24 --lag 6 --source hko-map --frames-dir "$RADAR_FRAMES_DIR" --region shenzhen --baseline "$RADAR_BASELINE_FILE"
 ```
 
-Use `--region prd` for the fixed Pearl River Delta points and `--source nmc` for original South China frames. The script outputs statistics only.
 
 ## JPRail map
 
@@ -157,7 +151,7 @@ Keep the terminal running and open the displayed URL in a browser. For the Schoo
 python3 development/scripts/preview_vacation.py
 ```
 
-On macOS, use the [double-click launchers](development/launchers) for the site preview, School Closure Simulator, and [local radar nowcast](development/launchers/启动本地雷达预警.command). The radar launcher runs analysis locally and opens the two-panel district warning view. Use HTTP to load the simulators, since browser workers, terrain, and binary assets depend on it.
+On macOS, use the [double-click launchers](development/launchers) for the site preview, School Closure Simulator, and [local radar nowcast](development/launchers/启动本地雷达预警.command). The radar launcher runs the analysis locally, writes `~/Pictures/深中气象/深圳雷达预警.png`, and opens it in macOS Preview. Use HTTP to load the simulators, since browser workers, terrain, and binary assets depend on it.
 
 The site uses prebuilt assets and can run without an npm build. Terrain and simulation code are included. Online basemaps, external runtimes, and linked sources may require an internet connection. Computed simulation products remain available if the basemap fails to load.
 

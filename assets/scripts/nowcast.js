@@ -1,12 +1,18 @@
 const RadarMaps = (() => {
     const el = id => document.getElementById(id);
-    const colors = {"资料不足":"#505964","暂无预警":"#456878","预计移入":"#d3a52c","当前覆盖":"#dc7533","强回波":"#b93e60"};
+    const noData = {label:"资料不足",color:"#505964"};
+    const levels = [
+        {label:"暂无预警",color:"#456878"},
+        {label:"黄波",color:"#d3a52c"},
+        {label:"红波",color:"#c53849"}
+    ];
     const svg = (tag, attrs) => {
         const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
         for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
         return node;
     };
     const shapes = new Map();
+    const impactLabels = new Map();
     let selected, data, busy=false, info=new Map();
     function select(name) {
         selected=name;
@@ -17,63 +23,134 @@ const RadarMaps = (() => {
         if (!response.ok) throw Error("地图加载失败");
         const geometry=await response.json();
         const project=([lon,lat])=>[(lon-113.73)*580+10,(22.88-lat)*630+40];
-        const centers={"罗湖区":[114.14,22.59],"福田区":[114.055,22.545],"南山区":[113.94,22.57],"宝安区":[113.86,22.68],"龙岗区":[114.22,22.73],"大鹏新区":[114.49,22.58],"盐田区":[114.26,22.59],"龙华区":[114.04,22.69],"坪山区":[114.36,22.70],"光明区":[113.94,22.77]};
+        const centers={"罗湖区":[114.14,22.59],"福田区":[114.055,22.545],"南山区":[113.94,22.57],"宝安区":[113.86,22.68],"龙岗区":[114.22,22.73],"大鹏新区":[114.49,22.58],"盐田区":[114.28,22.61],"龙华区":[114.04,22.69],"坪山区":[114.36,22.70],"光明区":[113.94,22.77]};
         for(const feature of geometry.features) for(const poly of feature.geometry.coordinates){
             let name=feature.properties.name;
             if(name==="龙岗区" && Math.min(...poly[0].map(p=>p[0]))>114.33) name="大鹏新区";
             const d=poly.map(ring=>"M"+ring.map(p=>project(p).map(v=>v.toFixed(1)).join(",")).join("L")+"Z").join("");
-            const path=svg("path",{d,stroke:"#c8d5db","stroke-width":1,"fill-rule":"evenodd",fill:colors["资料不足"]});
+            const path=svg("path",{d,stroke:"#c8d5db","stroke-width":1,"fill-rule":"evenodd",fill:noData.color});
             path.addEventListener("click",()=>select(name));el("district-map").append(path);
             if(!shapes.has(name))shapes.set(name,[]);
             shapes.get(name).push(path);
         }
         for(const [name,center] of Object.entries(centers)){
             const [x,y]=project(center), label=svg("text",{x,y});label.textContent=name;el("district-map").append(label);
+            const impact=svg("text",{class:"district-impact","data-district":name,"aria-hidden":"true"});
+            const lead=svg("tspan",{x,y:y+13}),outcome=svg("tspan",{x,y:y+25});
+            impact.append(lead,outcome);
+            el("district-map").append(impact);
+            impactLabels.set(name,{lead,outcome});
             const path=shapes.get(name)[0];path.setAttribute("tabindex","0");path.setAttribute("role","button");
             path.addEventListener("focus",()=>select(name));
             path.addEventListener("keydown",e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();select(name);}});
         }
         render();
     }
+    function arrowCoordinates(track) {
+        if (track.arrow) {
+            const [x1,y1,x2,y2]=track.arrow;
+            return {x1,y1,x2,y2};
+        }
+        const {x,y,vx,vy}=track;
+        const length=Math.hypot(vx,vy);
+        if (!Number.isFinite(length) || length===0) return null;
+        const dx=vx/length,dy=vy/length;
+        const footprint=track.box || track.footprint;
+        const padding=track.box ? 3 : 0;
+        let offset=10;
+        if (footprint) {
+            const [left,top,width,height]=footprint;
+            // Follow the velocity ray to the forward edge before drawing the arrow.
+            const edgeX=dx>=0 ? left+width+padding : left-padding;
+            const edgeY=dy>=0 ? top+height+padding : top-padding;
+            const distanceX=dx===0 ? Infinity : (edgeX-x)/dx;
+            const distanceY=dy===0 ? Infinity : (edgeY-y)/dy;
+            offset=Math.max(0,Math.min(distanceX,distanceY))+4;
+        }
+        const x1=x+offset*dx,y1=y+offset*dy;
+        return {x1,y1,x2:x1+30*vx,y2:y1+30*vy};
+    }
+    function intersects(a,b) {
+        return a[0]<b[2] && a[2]>b[0] && a[1]<b[3] && a[3]>b[1];
+    }
+    function placeSpeedLabel(coords,text,view,obstacles) {
+        const {x1,y1,x2,y2}=coords;
+        const [left,top,right,bottom]=view;
+        const textWidth=text.length*4.8;
+        const halfWidth=textWidth/2+2,halfHeight=6;
+        const midX=(x1+x2)/2,midY=(y1+y2)/2;
+        const candidates=[
+            {x:Math.max(x1,x2)+7+halfWidth,y:midY,dx:0,dy:halfHeight*2,forward:x2-x1},
+            {x:Math.min(x1,x2)-7-halfWidth,y:midY,dx:0,dy:halfHeight*2,forward:x1-x2},
+            {x:midX,y:Math.max(y1,y2)+7+halfHeight,dx:halfWidth,dy:0,forward:y2-y1},
+            {x:midX,y:Math.min(y1,y2)-7-halfHeight,dx:halfWidth,dy:0,forward:y1-y2}
+        ];
+        candidates.sort((a,b)=>b.forward-a.forward);
+        for (const offset of [0,-1,1,-2,2]) {
+            for (const candidate of candidates) {
+                const x=Math.max(left+halfWidth,Math.min(right-halfWidth,candidate.x+offset*candidate.dx));
+                const y=Math.max(top+halfHeight,Math.min(bottom-halfHeight,candidate.y+offset*candidate.dy));
+                const box=[x-halfWidth,y-halfHeight,x+halfWidth,y+halfHeight];
+                if (box[2]>right || box[3]>bottom || obstacles.some(other=>intersects(box,other))) continue;
+                obstacles.push(box);
+                const label=svg("text",{
+                    class:"radar-speed",x,y,fill:"#000",stroke:"#fff","stroke-width":2,"paint-order":"stroke",
+                    "font-size":8,"font-family":"monospace","text-anchor":"middle","dominant-baseline":"central",
+                    textLength:textWidth,lengthAdjust:"spacingAndGlyphs"
+                });
+                label.textContent=text;
+                return label;
+            }
+        }
+        return null;
+    }
     function drawVectors(radar) {
         const overlay=el("vectors");overlay.replaceChildren();
         if(!radar || !radar.km_pixel)return;
         const [width,height]=radar.image_size || [radar.grid_size,radar.grid_size];
-        const [left,top,,viewHeight]=radar.image_view || [0,0,width,height];
-        const defs=svg("defs",{});overlay.append(defs);
-        for (const [key,color] of [["vectors","#ffffff"],["core_vectors","#ff8ebf"]]) {
-            const marker=svg("marker",{id:key+"-head",viewBox:"0 0 6 6",refX:5,refY:3,markerWidth:4,markerHeight:4,orient:"auto"});
-            marker.append(svg("path",{d:"M0 0 L6 3 L0 6 Z",fill:color}));
-            defs.append(marker);
-            const systems=(radar.system_vectors || []).filter(track => Boolean(track.strong) === (key==="core_vectors"));
-            for (const t of [...(radar[key] || []), ...systems]) {
-                if (t.box) {
-                    const [x,y,w,h]=t.box;
-                    const frame=svg("rect",{x:x-3,y:y-3,width:w+6,height:h+6,rx:3,fill:"none",stroke:color,"stroke-width":1.7,"stroke-dasharray":"6 3"});
-                    const title=svg("title",{});
-                    title.textContent=`${t.type} · ${t.cells} 个连续回波区 · ${t.speed} km/h`;
-                    frame.append(title);
-                    const label=svg("text",{x:x,y:y-6,fill:color,stroke:"#142234","stroke-width":2,"paint-order":"stroke","font-size":9});
-                    label.textContent=t.type;
-                    overlay.append(frame,label);
-                }
-                const coords={x1:t.x,y1:t.y,x2:t.x+30*t.vx,y2:t.y+30*t.vy};
-                overlay.append(svg("line",{...coords,stroke:"#142234","stroke-width":3.8}));
-                const arrow=svg("line",{...coords,stroke:color,"stroke-width":1.8,"marker-end":"url(#"+key+"-head)"});
-                const title=svg("title",{});title.textContent=t.type+" · "+t.speed+" km/h";arrow.append(title);overlay.append(arrow);
+        const defs=svg("defs",{});
+        const marker=svg("marker",{id:"radar-arrow-head",viewBox:"0 0 6 6",refX:5,refY:3,markerWidth:4,markerHeight:4,orient:"auto"});
+        marker.append(svg("path",{d:"M0 0 L6 3 L0 6 Z",fill:"#000"}));
+        defs.append(marker);
+        overlay.append(defs);
+        const tracks=[...(radar.vectors || []),...(radar.core_vectors || []),...(radar.system_vectors || [])];
+        const arrows=[];
+        for (const track of tracks) {
+            if (track.outline) {
+                overlay.append(svg("polygon",{points:track.outline.map(point=>point.join(",")).join(" "),
+                    fill:"none",stroke:"#000","stroke-width":1.7,"stroke-dasharray":"6 3","stroke-linejoin":"round"}));
+            } else if (track.box) {
+                const [x,y,w,h]=track.box;
+                overlay.append(svg("rect",{x:x-3,y:y-3,width:w+6,height:h+6,rx:3,fill:"none",stroke:"#000","stroke-width":1.7,"stroke-dasharray":"6 3"}));
             }
+            const coords=arrowCoordinates(track);
+            if (!coords) continue;
+            const {x1,y1,x2,y2}=coords;
+            const box=[Math.min(x1,x2)-6,Math.min(y1,y2)-6,Math.max(x1,x2)+6,Math.max(y1,y2)+6];
+            arrows.push({coords,box,speed:track.speed});
         }
+        const [left,top,viewWidth,viewHeight]=radar.image_view || [0,0,width,height];
+        const view=[left,top,left+viewWidth,top+viewHeight];
+        const obstacles=arrows.map(arrow=>arrow.box);
+        const lines=[];
+        for (const {coords,box,speed} of arrows) {
+            if (!intersects(view,box)) continue;
+            const line=svg("line",{...coords,stroke:"#000","stroke-width":1.8,"marker-end":"url(#radar-arrow-head)"});
+            if (Number.isFinite(speed)) {
+                const text=speed+" km/h";
+                const label=placeSpeedLabel(coords,text,view,obstacles);
+                if (label) overlay.append(label);
+                const title=svg("title",{});title.textContent=text;line.append(title);
+            }
+            lines.push(line);
+        }
+        overlay.append(...lines);
         if(radar.bounds) for(const [lon,lat,name] of [[114.06,22.55,"深圳"],[114.17,22.30,"香港"]]){
             const [west,south,east,north]=radar.bounds;
             const x=(lon-west)/(east-west)*width,y=(north-lat)/(north-south)*height;
             overlay.append(svg("circle",{cx:x,cy:y,r:2,fill:"white"}));
             const label=svg("text",{x:x+3,y,fill:"white","font-size":10});label.textContent=name;overlay.append(label);
         }
-        const length=20/radar.km_pixel;
-        const scaleY=top+viewHeight-(radar.product==="ASCN" && !radar.image_view ? 140 : 15);
-        overlay.append(svg("rect",{x:left+8,y:scaleY-19,width:66,height:25,rx:3,fill:"#172a3a"}));
-        overlay.append(svg("line",{x1:left+13,x2:left+13+length,y1:scaleY,y2:scaleY,stroke:"white","stroke-width":2}));
-        const scale=svg("text",{x:left+13,y:scaleY-6,fill:"white","font-size":10});scale.textContent="40 km/h";overlay.append(scale);
     }
     function render(){
         const radar=data?.radar || {}, at=Date.parse(radar.observed_at), now=Date.now();
@@ -88,7 +165,7 @@ const RadarMaps = (() => {
         const [width,height]=radar.image_size || [radar.grid_size || 475,radar.grid_size || 475];
         const view=radar.image_view || [0,0,width,height];
         el("scan-view-note").textContent=radar.image_view
-            ? "视图覆盖深圳周边约 200 公里半径。黄色回波（30 dBZ）起参与外推。"
+            ? "视图覆盖深圳周边约 200 公里半径。黄波及以上参与外推。"
             : "";
         const raster=el("radar-raster");
         for (const layer of [raster,el("vectors")]) layer.setAttribute("viewBox",view.join(" "));
@@ -109,11 +186,45 @@ const RadarMaps = (() => {
         drawVectors(validImage && !raster.hasAttribute("hidden") ? radar : null);
         el("scan-time").textContent=Number.isFinite(at)?"观测时间 "+new Date(at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+"（北京时间）":"";
         for(const [name,paths] of shapes){
-            const notices=fresh && Date.parse(data.valid_until)>Date.now()?(data.notices||[]).filter(n=>n.district===name && Date.parse(n.arrival_end)>Date.now()):[];
-            const coverage=fresh && radar.coverage?.[name];
-            const state=!fresh || !radar.districts?.includes(name)?"资料不足":radar.core_wet?.includes(name)||notices.some(n=>n.core)?"强回波":coverage?"当前覆盖":notices.length?"预计移入":"暂无预警";
-            const description=[state,coverage,...notices.map(n=>n.message)].filter(Boolean).join(" · ");
-            info.set(name,{description});for(const p of paths){p.setAttribute("fill",colors[state]);p.setAttribute("aria-label",name+" · "+description);}
+            const available=fresh && radar.districts?.includes(name);
+            const notices=available && Date.parse(data.valid_until)>now
+                ? (data.notices||[]).filter(n=>n.district===name && Date.parse(n.arrival_end)>now)
+                : [];
+            const coverage=available && radar.coverage?.[name];
+            const yellowWet=coverage || radar.wet_districts?.includes(name) || radar.core_wet?.includes(name);
+            const current=!available ? 0 : radar.red_wet?.includes(name) ? 2 : yellowWet ? 1 : 0;
+            const forecasts=notices.filter(n=>!n.ongoing).map(notice=>({
+                notice,level:notice.echo_color==="red" ? 2 : 1,start:Date.parse(notice.arrival_start)
+            })).filter(entry=>entry.level>current);
+            const next=forecasts.sort((a,b)=>b.level-a.level || a.start-b.start)[0];
+            const level=available ? levels[next?.level || current] : noData;
+            const eta=Math.ceil((next?.start-now)/60000);
+            const {lead,outcome}=impactLabels.get(name);
+            if (Number.isFinite(eta)) {
+                lead.textContent=eta>0 ? `预计 ${eta} 分钟后` : "预计即将";
+                outcome.textContent="受影响";
+            } else {
+                lead.textContent=next ? "预计移入" : current ? "影响中" : "";
+                outcome.textContent="";
+            }
+            const description=[
+                current && levels[current].label+"影响中",
+                coverage==="持续覆盖" || coverage==="回波再次覆盖" ? coverage : "",
+                next && level.label+" · "+lead.textContent+outcome.textContent,
+                ...forecasts.map(({notice})=>notice.message)
+            ].filter(Boolean).join("。") || level.label;
+            info.set(name,{description});
+            for (const path of paths) {
+                path.setAttribute("fill",level.color);
+                path.setAttribute("aria-label",name+" · "+description);
+                if (next) {
+                    path.setAttribute("stroke-dasharray","4 2");
+                    path.setAttribute("stroke-width","2");
+                } else {
+                    path.removeAttribute("stroke-dasharray");
+                    path.setAttribute("stroke-width","1");
+                }
+            }
         }
         if(selected)select(selected);
         if (el("signals")) el("signals").textContent=fresh?(data.official_signals||[]).join(" · "):"";
@@ -122,19 +233,17 @@ const RadarMaps = (() => {
         data=snapshot;
         if(!el("scan")){
             el("radar-maps").innerHTML=`<div class="maps">
-            <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><svg id="radar-raster" role="img" aria-label="华南降水雷达拼图" hidden><image id="scan"/></svg><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br><span id="scan-view-note"></span><br>箭头长度为按当前速度移动 30 分钟的距离。白色为外推回波，粉色表示跟踪到强回波核心。虚线框表示合并标注的线状或多单体系统。</figcaption></figure>
-            <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
+            <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><svg id="radar-raster" role="img" aria-label="华南降水雷达拼图" hidden><image id="scan"/></svg><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br><span id="scan-view-note"></span><br>黑色箭头位于回波移动方向的前方，旁边标注推算移速，箭头长度为 30 分钟的移动距离。虚线框表示合并标注的回波范围。</figcaption></figure>
+            <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p>红波优先显示。虚线表示图上所示回波预计移入，分钟数为预计最早抵达区内代表点的时间。</p><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
         </div>`;
     el("scan").onerror=()=>{el("radar-raster").setAttribute("hidden","");drawVectors(null);el("scan-error").textContent="回波图暂不可用";};
-    for(const [name,color] of Object.entries(colors)){const item=document.createElement("span"),chip=document.createElement("i");chip.style.background=color;item.append(chip,name);el("legend").append(item);}
+    for(const {label,color} of [noData,...levels]){const item=document.createElement("span"),chip=document.createElement("i");chip.style.background=color;item.append(chip,label);el("legend").append(item);}
             loadMap().catch(()=>{el("district-detail").textContent="分区边界加载失败";});
         }
         render();
     }
     if (el("analysis-status")) {
-        const runButton = el("run-local-nowcast");
-        const status = el("analysis-status");
-        let local = false, poll;
+        let poll;
 
         async function refresh() {
             if (busy) return;
@@ -142,44 +251,17 @@ const RadarMaps = (() => {
             busy = true;
             try {
                 const snapshot = await WeatherData.load(["THUNDER_ALERT_CONFIG"]);
-                if (snapshot.LOCAL_NOWCAST === true && !local) {
-                    local = true;
-                    document.querySelector("h1").textContent = "深圳雷达预警 · 本地";
-                    for (const link of document.querySelectorAll('a[href$=".html"]')) {
-                        const path = link.getAttribute("href");
-                        if (path !== "nowcast.html") link.href = new URL(path, "https://06e-felicia.github.io/");
-                    }
-                }
                 display(snapshot.THUNDER_ALERT_CONFIG);
-                if (local) {
-                    const running = data.status === "running";
-                    runButton.hidden = false;
-                    runButton.disabled = running;
-                    if (running) status.textContent = "正在读取华南雷达并运行外推…";
-                    if (data.status === "source_error") status.textContent = "本次分析未取得有效雷达序列，可重新运行。";
-                }
             } catch {
                 display(null);
-                if (local) status.textContent = "本地程序连接失败";
             } finally {
                 busy = false;
                 poll = setTimeout(() => {
-                    if (local || !document.hidden) refresh();
-                }, local && data?.status === "running" ? 1000 : 60000);
+                    if (!document.hidden) refresh();
+                }, 60000);
             }
         }
 
-        runButton.addEventListener("click", async () => {
-            runButton.disabled = true;
-            try {
-                const response = await fetch("/run", {method: "POST"});
-                if (!response.ok) throw Error("本地分析启动失败");
-                await refresh();
-            } catch {
-                status.textContent = "启动分析失败，请检查本地程序是否仍在运行。";
-                runButton.disabled = false;
-            }
-        });
         refresh();
         document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     }

@@ -30,6 +30,10 @@ class RadarTests(unittest.TestCase):
             self.assertFalse(self.forecast(shifts)[0])
         self.assertFalse(self.forecast([28, 34, 40, 46], target=50)[0])
 
+    def test_arriving_echo_still_warns_after_publication_delay(self):
+        self.assertEqual(self.forecast([28, 34, 40, 46], target=65, age=18)[0]["福田"], (3, 6, 30))
+        self.assertFalse(self.forecast([28, 34, 40, 46], target=57, age=36)[0])
+
     def test_no_popup_from_bulletin_or_missing_sequence(self):
         now = datetime.now(radar.HKT)
         weather = {"LIVE_DATA": {"time": now.isoformat(), "r_1h": "15mm"}}
@@ -40,6 +44,23 @@ class RadarTests(unittest.TestCase):
         with patch.object(radar, "run", side_effect=ValueError("missing scan")):
             self.assertEqual(fetch_thunder_alert({"default_mode": "auto"}, Mock(), weather, now)["status"],
                              "source_error")
+
+    def test_district_notices_distinguish_current_yellow_from_forecast_red(self):
+        now = datetime(2026, 12, 6, 8, tzinfo=radar.HKT)
+        snapshot = {
+            "observed_at": now.isoformat(),
+            "coverage": {"福田区": "持续覆盖"},
+            "red_wet": ["罗湖区"],
+            "red_arrivals": {"福田区": (63, 72, 28)},
+        }
+        with patch.object(radar, "run", return_value=(snapshot, {"南山区": (24, 30, 30)})), \
+                patch("auto_update.utils.util_thunder._read_url", return_value='{"DATA":[]}'):
+            result = fetch_thunder_alert({"default_mode": "auto"}, Mock(), now=now)
+        grades = {(n["district"], n.get("ongoing", False)): n["echo_color"] for n in result["notices"]}
+        self.assertEqual(len(result["notices"]), 4)
+        self.assertEqual(grades, {("福田区", True): "yellow", ("福田区", False): "red",
+                                 ("罗湖区", True): "red", ("南山区", False): "yellow"})
+        self.assertTrue(result["event_id"].endswith("|福田区|罗湖区"))
 
     def test_prospective_scoring_and_missing_scans(self):
         from datetime import timedelta
@@ -130,14 +151,21 @@ class RadarTests(unittest.TestCase):
         draw.rectangle((590, 230, 605, 245), fill=(109, 250, 61))
         draw.rectangle((610, 230, 625, 245), fill=(255, 0, 0))
         draw.rectangle((630, 230, 645, 245), fill=(255, 255, 0))
+        draw.rectangle((650, 230, 665, 245), fill=(214, 0, 0))
+        draw.rectangle((670, 230, 685, 245), fill=(255, 144, 0))
         encoded = io.BytesIO()
         image.save(encoded, format="PNG")
         echo, core = radar.south.decode_layers(encoded.getvalue())
-        self.assertEqual(np.count_nonzero(echo), 512)
-        self.assertEqual(np.count_nonzero(core), 256)
+        self.assertEqual(np.count_nonzero(echo), 1024)
+        self.assertEqual(np.count_nonzero(core), 768)
         self.assertFalse(echo[142, 122])  # Green (15 dBZ).
         self.assertTrue(echo[142, 162])   # Yellow (30 dBZ).
         self.assertFalse(core[142, 162])
+        _, red = radar.south.decode_layers(encoded.getvalue(), core_colors=radar.south.RED_PALETTE)
+        self.assertEqual(np.count_nonzero(red), 512)
+        self.assertTrue(red[142, 142])   # Red.
+        self.assertTrue(red[142, 182])   # Dark red.
+        self.assertFalse(red[142, 202])  # Orange.
 
     def test_south_china_display_is_centered_on_shenzhen(self):
         south = radar.south
@@ -185,6 +213,36 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(labels[74, 20], labels[74, 36])
         self.assertNotIn(labels[126, 66], systems)
         self.assertEqual({s[3] for s in systems.values()}, {"线状回波系统", "多单体回波"})
+
+    def test_nearby_diagonal_bands_get_separate_tilted_boxes(self):
+        grid = np.zeros((150, 150), dtype=bool)
+        for x in range(20, 100):
+            y = x//2
+            grid[y:y+4, x] = True
+            grid[y+20:y+24, x] = True
+        labels, systems = radar.echo_systems(grid, 1)
+        self.assertNotEqual(labels[20, 40], labels[40, 40])
+        self.assertEqual(len(systems), 2)
+        top, left, mask, _, _ = systems[labels[20, 40]]
+        area, outline = radar.oriented_box(top, left, mask)
+        self.assertLess(area, mask.size * .4)
+        self.assertTrue(np.all(np.abs(outline[1] - outline[0]) > 0))
+        center = outline.mean(axis=0)
+        start_x, start_y, end_x, end_y = radar.arrow_path(
+            {"x": center[0], "y": center[1], "outline": outline, "vx": 0, "vy": -.5})
+        self.assertEqual(start_x, end_x)
+        self.assertAlmostEqual(start_y-end_y, 15)
+        edge = np.roll(outline, -1, axis=0)-outline
+        relative = np.array([start_x, start_y])-outline
+        self.assertTrue(np.any(edge[:,0]*relative[:,1] - edge[:,1]*relative[:,0] < 0))
+
+    def test_bent_echo_uses_smaller_display_boxes(self):
+        grid = np.zeros((110, 110), dtype=bool)
+        grid[:, :5] = True
+        grid[-5:, :] = True
+        sections = list(radar.outline_sections(0, 0, grid, 1.36))
+        self.assertGreater(len(sections), 1)
+        self.assertEqual(sum(mask.sum() for _, _, mask, _ in sections), grid.sum())
 
     def test_locally_growing_echo_gets_only_short_range_warning(self):
         y, x = np.mgrid[:120, :120]

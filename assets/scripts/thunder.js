@@ -34,8 +34,11 @@ const ThunderAlerts = (() => {
             if (notice.district && Date.parse(notice.arrival_end) <= Date.now()) continue;
             const heading = document.createElement("h3"), message = document.createElement("p");
             const minutesLeft = Math.floor((Date.parse(notice.arrival_start) - Date.now()) / 60000);
+            const grade = notice.echo_color === "red" ? " · 红波"
+                : notice.echo_color === "yellow" ? " · 黄波"
+                : notice.core ? " · 强回波核心" : "";
             heading.textContent = notice.district && Number.isFinite(minutesLeft)
-                ? notice.district + (notice.core ? " · 强回波核心" : "") + (minutesLeft >= 60 ? " · 提前一小时以上" : " · 临近降水")
+                ? notice.district + grade + (minutesLeft >= 60 ? " · 提前一小时以上" : " · 临近降水")
                 : notice.title;
             message.textContent = notice.message;
             evidence.append(heading, message);

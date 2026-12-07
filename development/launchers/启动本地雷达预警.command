@@ -17,7 +17,7 @@ start_radar() {
       cp -- "$radar_requirements" "$radar_env/requirements-radar.txt" || return 1
   fi
 
-  "$radar_env/bin/python" -B development/scripts/local_radar_nowcast.py "$@"
+  "$radar_env/bin/python" -B development/scripts/local_radar_nowcast.py --open "$@"
 }
 
 start_radar "$@"
