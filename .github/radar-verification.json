@@ -1,22 +1,23 @@
 {
   "cases": 0,
-  "incomplete": 3,
+  "incomplete": 0,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1796606730,
-    "last_scan": 1796606280,
-    "last_wet": [],
-    "districts": [
+    "issue": 1796610369,
+    "last_scan": 1796609520,
+    "last_wet": [
       "光明区",
-      "南山区",
       "坪山区",
       "大鹏新区",
       "宝安区",
-      "盐田区",
+      "盐田区"
+    ],
+    "districts": [
+      "南山区",
       "福田区",
       "罗湖区",
       "龙华区",
@@ -24,5 +25,15 @@
     ],
     "arrived": {},
     "forecast": {}
+  },
+  "product": "ASCN",
+  "previous_product": {
+    "cases": 0,
+    "incomplete": 3,
+    "hits": 0,
+    "false_alarms": 0,
+    "misses": 0,
+    "correct_negatives": 0,
+    "absolute_error_minutes": 0
   }
 }
