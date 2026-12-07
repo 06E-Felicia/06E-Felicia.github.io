@@ -129,8 +129,115 @@ class RadarTests(unittest.TestCase):
         draw.rectangle((236, 883, 280, 898), fill=(109, 250, 61))
         draw.rectangle((590, 230, 605, 245), fill=(109, 250, 61))
         draw.rectangle((610, 230, 625, 245), fill=(255, 0, 0))
+        draw.rectangle((630, 230, 645, 245), fill=(255, 255, 0))
         encoded = io.BytesIO()
         image.save(encoded, format="PNG")
         echo, core = radar.south.decode_layers(encoded.getvalue())
         self.assertEqual(np.count_nonzero(echo), 512)
         self.assertEqual(np.count_nonzero(core), 256)
+        self.assertFalse(echo[142, 122])  # Green (15 dBZ).
+        self.assertTrue(echo[142, 162])   # Yellow (30 dBZ).
+        self.assertFalse(core[142, 162])
+
+    def test_south_china_display_is_centered_on_shenzhen(self):
+        south = radar.south
+        left, top, width, height = south.display_view()
+        center = south.target_pixels([south.SHENZHEN_CENTER])[0] + np.array(south.CROP[:2]) + .5
+        np.testing.assert_allclose([left+width/2, top+height/2], center, atol=.5)
+        self.assertAlmostEqual(width*south.KM_PIXEL/2, 200, delta=1)
+        self.assertEqual(width, height)
+        self.assertLess(left+width, south.IMAGE_WIDTH)
+        self.assertLess(top+height, south.IMAGE_HEIGHT)
+
+
+    def test_neighboring_cells_are_matched_as_one_system(self):
+        grids = []
+        for x in (15, 21, 27, 33):
+            grid = np.zeros((100, 120), dtype=bool)
+            grid[36:38, x:x+5] = True
+            grid[51:53, x:x+5] = True
+            grids.append(grid)
+        # Neither component alone meets the minimum area. The gap stays dry.
+        grouping = radar.echo_systems(grids[-1], 1)
+        details = {}
+        arrivals, tracks, _ = radar.predict(
+            grids, [36, 24, 12], np.array([[43, 37], [43, 44]]),
+            np.array(["路径内", "间隙"]), 1, 0, details, grouping=grouping)
+        self.assertIn("路径内", arrivals)
+        self.assertNotIn("间隙", arrivals)
+        self.assertEqual(tracks, 1)
+        mapped = radar.map_tracks(details["vectors"], details["vectors"], grouping, 1)
+        self.assertEqual(mapped["vectors"], [])
+        self.assertEqual(mapped["core_vectors"], [])
+        system, = mapped["system_vectors"]
+        self.assertEqual(system["cells"], 2)
+        self.assertEqual(system["box"], [33, 36, 5, 17])
+        self.assertTrue(system["strong"])
+
+    def test_parallel_systems_are_separate_and_long_band_is_boxed(self):
+        grid = np.zeros((150, 150), dtype=bool)
+        grid[15:20, 15:83] = True
+        grid[73:79, 20:26] = True
+        grid[73:79, 36:42] = True
+        grid[125:131, 66:72] = True
+        labels, systems = radar.echo_systems(grid, 1)
+        self.assertNotEqual(labels[16, 20], labels[74, 20])
+        self.assertEqual(labels[74, 20], labels[74, 36])
+        self.assertNotIn(labels[126, 66], systems)
+        self.assertEqual({s[3] for s in systems.values()}, {"线状回波系统", "多单体回波"})
+
+    def test_locally_growing_echo_gets_only_short_range_warning(self):
+        y, x = np.mgrid[:120, :120]
+        grids = [(x-50)**2 + (y-50)**2 <= radius**2 for radius in (6, 8, 10, 12)]
+        arrivals, _, _ = radar.predict(grids, [36, 24, 12], np.array([[64, 50], [74, 50]]),
+                                        np.array(["邻近", "远处"]), 1, 0)
+        self.assertIn("邻近", arrivals)
+        self.assertLessEqual(arrivals["邻近"][1], 24)
+        self.assertNotIn("远处", arrivals)
+        contracting = grids[::-1]
+        arrivals, _, _ = radar.predict(contracting, [36, 24, 12], np.array([[64, 50]]),
+                                        np.array(["邻近"]), 1, 0)
+        self.assertFalse(arrivals)
+
+    def test_repeated_coverage_allows_a_longer_latest_pulse(self):
+        grid = np.zeros((24, 24), dtype=bool)
+        wet = grid.copy()
+        wet[10, 10] = True
+        points, districts = np.array([[10, 10]]), np.array(["甲区"])
+        self.assertEqual(radar.contact_history([wet, wet, grid, grid, wet, wet, wet], points, districts),
+                         {"甲区": "回波再次覆盖"})
+        self.assertEqual(radar.contact_history([grid, wet, wet, grid, wet, wet, wet], points, districts),
+                         {"甲区": "当前有回波"})
+
+    def test_new_band_extension_is_removed_from_long_range_footprint(self):
+        mask = np.ones((5, 16), dtype=bool)
+        old_12 = np.zeros((60, 80), dtype=bool)
+        old_24 = old_12.copy()
+        old_12[20:25, 14:22] = True
+        old_24[20:25, 8:16] = True
+        stable = radar.persistent_footprint(mask, 20, 20, {12: old_12, 24: old_24},
+                                            np.array([.5, 0.]), 0.)
+        self.assertTrue(stable[:, :8].all())
+        self.assertFalse(stable[:, 8:].any())
+
+    def test_disconnected_line_produces_overlapping_local_tiles(self):
+        grid = np.zeros((150, 150), dtype=bool)
+        for x in (12, 34, 56, 78):
+            grid[30:40, x:x+12] = True
+        _, systems = radar.echo_systems(grid, 1)
+        (top, left, mask, kind, cells), = systems.values()
+        self.assertEqual((kind, cells), ("线状回波系统", 4))
+        tiles = list(radar.band_tiles(top, left, mask))
+        self.assertGreaterEqual(len(tiles), 3)
+        self.assertTrue(all(tile.shape[1] <= 36 for _, _, tile, _ in tiles))
+
+    def test_new_cell_still_gets_short_forecast_with_twelve_minute_scans(self):
+        grids = [np.zeros((140, 150), dtype=bool) for _ in range(4)]
+        for grid, x in zip(grids[-3:], (34, 40, 46)):
+            grid[70:80, x:x+10] = True
+        points = np.array([[61, 75], [98, 75]])
+        districts = np.array(["近", "远"])
+        arrivals, _, _ = radar.predict(grids, [36, 24, 12], points, districts, 1, 0)
+        self.assertIn("近", arrivals)
+        self.assertLessEqual(arrivals["近"][1], 30)
+        self.assertNotIn("远", arrivals)

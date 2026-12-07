@@ -6,6 +6,7 @@ import re
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from itertools import chain
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -92,9 +93,15 @@ def motion_scores(mask, top, left, previous, minutes, km_pixel):
 
 def motion(mask, top, left, previous, minutes, km_pixel):
     scores, origin = motion_scores(mask, top, left, previous, minutes, km_pixel)
-    y, x = np.unravel_index(scores.argmax(), scores.shape)
-    shift = origin - [x, y]
-    if scores[y, x] < .58 or np.linalg.norm(shift)*km_pixel*60/minutes > 100:
+    peak = scores.max()
+    if peak < .58:
+        return None
+    # A growing cell or long straight band can have multiple nearly equal
+    # peaks. Avoid inventing movement along a direction with weak evidence.
+    y, x = np.nonzero(scores >= max(.58, peak-.005))
+    shifts = origin - np.column_stack((x, y))
+    shift = shifts[np.argmin(np.sum(shifts**2, axis=1))]
+    if np.linalg.norm(shift)*km_pixel*60/minutes > 100:
         return None
     return shift / minutes
 
@@ -129,21 +136,79 @@ def coherent_motion(mask, top, left, history, km_pixel):
     return velocity[:, best[0], best[1]], float(objective[best])
 
 
+def echo_systems(grid, km_pixel):
+    """Associate cells separated by no more than about 20 km of clear air."""
+    if not grid.any():
+        return np.zeros(grid.shape, dtype=np.int32), {}
+    neighborhood = ndimage.distance_transform_edt(~grid) <= 10 / km_pixel
+    associated, _ = ndimage.label(neighborhood, structure=np.ones((3, 3)))
+    labels = np.where(grid, associated, 0)
+    systems = {}
+    for identifier, box in enumerate(ndimage.find_objects(labels), 1):
+        rows, columns = box
+        mask = labels[box] == identifier
+        if mask.sum() * km_pixel**2 < 12:
+            continue
+        _, cells = ndimage.label(mask, structure=np.ones((3, 3)))
+        y, x = np.nonzero(mask)
+        variance = np.linalg.svd(np.column_stack((x-x.mean(), y-y.mean())), compute_uv=False)
+        is_line = max(mask.shape)*km_pixel >= 55 and variance[0] >= 2.8*max(variance[1], 1)
+        if is_line or cells > 1:
+            kind = "线状回波系统" if is_line else "多单体回波"
+            systems[identifier] = (rows.start, columns.start, mask, kind, cells)
+    return labels, systems
+
+
+def map_tracks(vectors, core_vectors, grouping, km_pixel):
+    """Show one motion and envelope per system, keeping isolated arrows."""
+    labels, systems = grouping
+    separate = {"vectors": [], "core_vectors": [], "system_vectors": []}
+    members = {}
+    for key, tracks in (("vectors", vectors), ("core_vectors", core_vectors)):
+        for track in tracks:
+            y, x = track["anchor"]
+            identifier = labels[y, x]
+            if identifier in systems:
+                members.setdefault(identifier, []).append((key, track))
+            else:
+                separate[key].append({k: v for k, v in track.items() if k not in {"anchor", "whole_system"}})
+    for identifier, group in members.items():
+        top, left, mask, kind, cells = systems[identifier]
+        height, width = mask.shape
+        system_fit = [t for key, t in group if key == "vectors" and t["whole_system"]]
+        candidates = system_fit or [t for key, t in group if key == "vectors"] or [t for _, t in group]
+        motions = np.array([(t["vx"], t["vy"]) for t in candidates])
+        median = np.median(motions, axis=0)
+        velocity = motions[np.argmin(np.linalg.norm(motions-median, axis=1))]
+        separate["system_vectors"].append({
+            "x": left+width/2, "y": top+height/2,
+            "vx": float(velocity[0]), "vy": float(velocity[1]),
+            "speed": round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
+            "type": kind, "cells": cells,
+            "box": [left, top, width, height],
+            "strong": any(key == "core_vectors" for key, _ in group),
+        })
+    return separate
+
+
+def band_tiles(top, left, mask):
+    # Adjacent tiles overlap so each line segment can move independently.
+    if max(mask.shape) < 48 or mask.sum() < 140:
+        return
+    for y in range(0, mask.shape[0], 24):
+        for x in range(0, mask.shape[1], 24):
+            tile = mask[y:y+36, x:x+36]
+            if tile.size >= 120 and .12 <= tile.mean() <= .82:
+                yield top+y, left+x, tile, "雨带局部"
+
+
 def echo_objects(grid):
     labels, _ = ndimage.label(grid, structure=np.ones((3, 3)))
     for label, slices in enumerate(ndimage.find_objects(labels), 1):
         yy, xx = slices
         mask = labels[slices] == label
         yield yy.start, xx.start, mask, "整片回波"
-        # Broad curved bands can move differently at their two ends. Match
-        # overlapping edge patches as well as the entire connected component.
-        if max(mask.shape) < 48 or mask.sum() < 140:
-            continue
-        for y in range(0, mask.shape[0], 24):
-            for x in range(0, mask.shape[1], 24):
-                tile = mask[y:y+36, x:x+36]
-                if tile.size >= 120 and .12 <= tile.mean() <= .82:
-                    yield yy.start+y, xx.start+x, tile, "雨带局部"
+        yield from band_tiles(yy.start, xx.start, mask)
 
 
 def rotation_rate(vectors, minutes):
@@ -178,19 +243,64 @@ def contact_history(grids, points, districts):
     x, y = np.rint(points).astype(int).T
     scans = np.array([ndimage.maximum_filter(g, size=3)[y, x] for g in grids])
     patterns = {}
-    for d in set(districts):
-        series = scans[:, districts == d]
+    for district in set(districts):
+        series = scans[:, districts == district]
         if len(series) >= 4 and series.all(axis=0).any():
-            patterns[d] = "持续覆盖"
-        elif len(series) >= 7 and ((series[0] & series[1]) & ~(series[2] | series[3]) &
-                                   (series[-2] & series[-1])).any():
-            patterns[d] = "回波再次覆盖"
+            patterns[district] = "持续覆盖"
+        elif len(series) >= 6 and (series[-2] & series[-1]).any():
+            # Detect an earlier two-scan pulse and a two-scan break at the
+            # same point, allowing the most recent sustained pulse to grow.
+            repeated = np.zeros(series.shape[1], dtype=bool)
+            wet = series[:-1] & series[1:]
+            dry = ~series[:-1] & ~series[1:]
+            for i in range(2, len(series)-3):
+                repeated |= wet[:i-1].any(axis=0) & dry[i] & wet[i+2:].any(axis=0)
+            patterns[district] = "回波再次覆盖" if (repeated & wet[-1]).any() else "当前有回波"
         elif series[-1].any():
-            patterns[d] = "当前有回波"
+            patterns[district] = "当前有回波"
     return patterns
 
 
-def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
+def persistent_footprint(mask, top, left, support, velocity, turn):
+    """Select the echo pixels supported by both previous aligned scans."""
+    y, x = np.nonzero(mask)
+    stable = np.ones(len(x), dtype=bool)
+    lags = np.array(list(support))
+    offsets = displacement(lags, velocity, -turn)
+    for grid, (dx, dy) in zip(support.values(), offsets):
+        px = np.rint(left+x-dx).astype(int)
+        py = np.rint(top+y-dy).astype(int)
+        valid = (px >= 0) & (py >= 0) & (px < grid.shape[1]) & (py < grid.shape[0])
+        stable &= valid & grid[py.clip(0, grid.shape[0]-1), px.clip(0, grid.shape[1]-1)]
+    footprint = np.zeros_like(mask)
+    footprint[y[stable], x[stable]] = True
+    return footprint
+
+
+def growth_rate(mask, top, left, history, velocity, km_pixel):
+    """Estimate short-range edge growth after removing the fitted translation."""
+    if mask.sum()*km_pixel**2 < 36:
+        return 0.
+    yy, xx = np.nonzero(mask)
+    area = mask.sum()
+    radii = [math.sqrt(area / math.pi)]
+    for lag in (12, 24):
+        grid = history[lag]
+        px = np.rint(left+xx-lag*velocity[0]).astype(int)
+        py = np.rint(top+yy-lag*velocity[1]).astype(int)
+        if (px < 0).any() or (py < 0).any() or (px >= grid.shape[1]).any() or (py >= grid.shape[0]).any():
+            return 0.
+        matched = int(grid[py, px].sum())
+        if matched < .25*area:
+            return 0.
+        radii.append(math.sqrt(matched / math.pi))
+    recent, previous = radii[0]-radii[1], radii[1]-radii[2]
+    if recent*km_pixel < .7 or previous*km_pixel < .4:
+        return 0.
+    return min(recent, previous)/12
+
+
+def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, *, grouping=None):
     history = dict(zip(minutes, grids[:-1]))
     current = ndimage.maximum_filter(grids[-1], size=3)
     px, py = np.rint(points).astype(int).T
@@ -199,7 +309,16 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
     tracks = 0
     dry_indices = {d: np.flatnonzero(districts == d) for d in sorted(set(districts)-wet)}
     sample_times = np.arange(0, 124, 3)
-    for top, left, mask, kind in echo_objects(grids[-1]):
+    support = {lag: ndimage.maximum_filter(history[lag], size=3) for lag in (12, 24)}
+    _, systems = grouping if grouping is not None else echo_systems(grids[-1], km_pixel)
+    # Also match the joined system when individually small or deforming cells
+    # share a motion. Retain the original echo footprint, including its gaps.
+    joined = ((top, left, mask, kind) for top, left, mask, kind, cells in systems.values() if cells > 1)
+    segmented = (tile for top, left, mask, kind, cells in systems.values()
+                 if kind == "线状回波系统" and cells > 1 for tile in band_tiles(top, left, mask))
+    for top, left, mask, kind in chain(echo_objects(grids[-1]), joined, segmented):
+        single_echo = kind == "整片回波"
+        whole_system = kind in {"线状回波系统", "多单体回波"}
         area = mask.sum() * km_pixel**2
         if area < 12:
             continue
@@ -221,9 +340,10 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
                 if quality < .59 or area < 28:
                     horizon = 60
         if velocity is None:
-            if 6 not in history or vectors[-1] is None:
+            companion_lag = 6 if 6 in history else 24
+            if vectors[-1] is None:
                 continue
-            recent = motion(mask, top, left, history[6], 6, km_pixel)
+            recent = motion(mask, top, left, history[companion_lag], companion_lag, km_pixel)
             if recent is None:
                 continue
             vectors, horizon, kind = [vectors[-1], recent], 30, "短时发展回波"
@@ -231,8 +351,14 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
             if np.linalg.norm(recent-vectors[0]) > .44*np.linalg.norm(velocity)+.05:
                 continue
         speed = np.linalg.norm(velocity)
+        growth = 0.
+        if single_echo and not turn and max(mask.shape)*km_pixel < 55:
+            growth = growth_rate(mask, top, left, history, velocity, km_pixel)
         if speed*km_pixel*60 < 8:
-            continue
+            if not growth:
+                continue
+            horizon = min(horizon, 24)
+            kind = "短时扩展回波"
         if area < 20 and not fitted:
             horizon = min(horizon, 30)
         tracks += 1
@@ -244,10 +370,12 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
             counts = diagnostics.setdefault("track_types", {})
             counts[kind] = counts.get(kind, 0)+1
             cy, cx = ndimage.center_of_mass(mask)
+            seed_y, seed_x = np.unravel_index(mask.argmax(), mask.shape)
             diagnostics.setdefault("vectors", []).append({
                 "x": round(left+cx+.5, 2), "y": round(top+cy+.5, 2),
                 "vx": round(float(velocity[0]), 4), "vy": round(float(velocity[1]), 4),
-                "type": kind, "speed": round(speed*km_pixel*60, 1)})
+                "type": kind, "speed": round(speed*km_pixel*60, 1),
+                "anchor": (top+seed_y, left+seed_x), "whole_system": whole_system})
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
         times = sample_times[sample_times <= horizon]
@@ -263,6 +391,15 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
         if turn:
             scenarios = [velocity*k for k in (.85, 1., 1.15) for _ in range(3)]
         district_hits = {d: [] for d in dry_indices}
+        # The low-coherence ends of bands can travel a long way along the
+        # line. Narrow their forecast sooner than an individual cell's.
+        support_after = 60 if single_echo and max(mask.shape)*km_pixel < 55 else 45
+        if horizon > support_after:
+            stable = persistent_footprint(mask, top, left, support, velocity, turn)
+            stable_times = times > support_after
+        if growth:
+            padding = math.ceil(3 / km_pixel)
+            edge_distance = ndimage.distance_transform_edt(~np.pad(mask, padding))
         for i, v in enumerate(scenarios):
             path = displacement(times, v, turn*(.6, 1., 1.4)[i%3])
             paths = points[None, :, :] - path[:, None, :]
@@ -270,7 +407,17 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
             x -= left
             y -= top
             inside = (x >= 0) & (y >= 0) & (x < mask.shape[1]) & (y < mask.shape[0])
-            hit = inside & mask[y.clip(0, mask.shape[0]-1), x.clip(0, mask.shape[1]-1)]
+            px = x.clip(0, mask.shape[1]-1)
+            py = y.clip(0, mask.shape[0]-1)
+            hit = inside & mask[py, px]
+            if horizon > support_after:
+                hit[stable_times] &= stable[py[stable_times], px[stable_times]]
+            if growth:
+                gx, gy = x+padding, y+padding
+                in_pad = (gx >= 0) & (gy >= 0) & (gx < edge_distance.shape[1]) & (gy < edge_distance.shape[0])
+                dist = edge_distance[gy.clip(0, edge_distance.shape[0]-1), gx.clip(0, edge_distance.shape[1]-1)]
+                margin = np.minimum(times*growth, 3/km_pixel)
+                hit |= in_pad & (times[:, None] <= 24) & (dist <= margin[:, None])
             persistent = hit[:-1] & hit[1:]
             first = np.where(persistent.any(axis=0), persistent.argmax(axis=0), len(times))
             for district, idx in dry_indices.items():
@@ -313,16 +460,22 @@ def run(now):
     districts = np.array([s["district"] for s in stations])
     grids, cores = zip(*(south.decode_layers(img) for img in images))
     details = {"coverage": contact_history(grids, points, districts)}
-    arrivals, tracks, wet = predict(grids, minutes, points, districts, south.KM_PIXEL, age, details)
+    grouping = echo_systems(grids[-1], south.KM_PIXEL)
+    arrivals, tracks, wet = predict(grids, minutes, points, districts, south.KM_PIXEL, age, details, grouping=grouping)
     core_details = {}
     core_arrivals, _, core_wet = predict(cores, minutes, points, districts, south.KM_PIXEL, age, core_details)
-    details["core_vectors"] = core_details.get("vectors", [])
-    for key in ("vectors", "core_vectors"):
-        for track in details.get(key, []):
+    mapped = map_tracks(details.get("vectors", []), core_details.get("vectors", []), grouping, south.KM_PIXEL)
+    for layer in mapped.values():
+        for track in layer:
             track["x"] += south.CROP[0]
             track["y"] += south.CROP[1]
+            if "box" in track:
+                track["box"][0] += south.CROP[0]
+                track["box"][1] += south.CROP[1]
+    details.update(mapped)
     return {**details, "product": "ASCN", "image": entries[at], "observed_at": at.astimezone(HKT).isoformat(),
             "source_url": south.INDEX, "image_size": [south.IMAGE_WIDTH, south.IMAGE_HEIGHT],
+            "image_view": south.display_view(),
             "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat(),
             "km_pixel": south.KM_PIXEL, "core_arrivals": core_arrivals, "core_wet": core_wet,
             "districts": sorted(set(districts)), "frame_count": len(selected), "tracks": tracks,

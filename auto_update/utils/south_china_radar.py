@@ -13,6 +13,8 @@ IMAGE_WIDTH = 990
 IMAGE_HEIGHT = 959
 CROP = (475, 95, 950, 565)
 KM_PIXEL = 1.36
+DISPLAY_RADIUS_KM = 200
+SHENZHEN_CENTER = (114.0579, 22.5431)
 # Local affine registration against the Natural Earth coast around the Pearl
 # River Delta. Coordinates describe this specific published ASCN image layout.
 IMAGE_PROJECTION = ((71.2053, .4128, 721.3561), (.4473, -78.9261, 321.5138))
@@ -21,6 +23,9 @@ PALETTE = np.array([
     (231, 192, 0), (255, 144, 0), (255, 0, 0), (214, 0, 0),
     (192, 0, 0), (255, 0, 240), (150, 0, 180), (173, 144, 240),
 ])
+# NMC ASCN legend bins increase by 5 dBZ, beginning at 15 here.
+FORECAST_PALETTE = PALETTE[3:]  # Yellow, 30 dBZ and above.
+CORE_PALETTE = PALETTE[5:]  # Orange, 40 dBZ and above.
 FRAME_URL = re.compile(
     r'https://image\.nmc\.cn/product/\d{4}/\d{2}/\d{2}/RDCP/'
     r'SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_(\d{12})\d{5}\.PNG'
@@ -42,6 +47,13 @@ def target_pixels(coordinates):
     return image_points - CROP[:2] - .5
 
 
+def display_view():
+    # Keep the view and trajectories in the input raster's pixel coordinates.
+    center = target_pixels([SHENZHEN_CENTER])[0] + np.asarray(CROP[:2]) + .5
+    radius = round(DISPLAY_RADIUS_KM / KM_PIXEL)
+    return [round(center[0])-radius, round(center[1])-radius, 2*radius, 2*radius]
+
+
 def decode_layers(data, archived=False):
     with Image.open(io.BytesIO(data)) as image:
         if image.format != "PNG" or image.size not in ((990, 959), (990, 958)):
@@ -54,7 +66,7 @@ def decode_layers(data, archived=False):
             raise ValueError("Unexpected ASCN reflectivity legend")
         rgb = np.asarray(image.convert("RGB").crop(CROP), dtype=np.int16)
     masks = []
-    for colors in (PALETTE, PALETTE[5:]):
+    for colors in (FORECAST_PALETTE, CORE_PALETTE):
         match = np.zeros(rgb.shape[:2], dtype=bool)
         for color in colors:
             delta = abs(rgb - color)

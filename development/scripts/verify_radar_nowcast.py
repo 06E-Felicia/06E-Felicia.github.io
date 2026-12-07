@@ -54,8 +54,11 @@ def decode_hkust(data):
         # matches to the legend or the corresponding shaded swatch.
         distance = np.minimum(abs(pane-color).max(axis=2), abs(pane-.70*color).max(axis=2))
         match = distance <= 28
-        echo |= match
-        if index < 8:
+        # The archive renders rain rate, not ASCN dBZ. Use the nearest
+        # available bins to the 30/40 dBZ thresholds under Z=200 R^1.6.
+        if index < 12:  # 3 mm/h
+            echo |= match
+        if index < 8:   # 15 mm/h
             core |= match
     return [ndimage.gaussian_filter(mask.astype("float32"), 1) >= .35 for mask in (echo, core)]
 
@@ -191,7 +194,7 @@ def main():
         box = radar.frames_from_index(radar.fetch(radar.INDEX))[-1][2]
     predictors = {"current": radar.predict}
     if args.baseline:
-        spec = spec_from_file_location("baseline", args.baseline)
+        spec = spec_from_file_location("auto_update.utils.verification_baseline", args.baseline)
         module = module_from_spec(spec)
         spec.loader.exec_module(module)
         predictors["baseline"] = module.predict

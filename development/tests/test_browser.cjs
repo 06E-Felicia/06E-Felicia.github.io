@@ -24,8 +24,10 @@ const { chromium } = require('playwright');
             settings: fixture.THUNDER_MONITOR_CONFIG,
             notices: [{ district: '福田区', title: '福田区降水提醒', message: '隔离测试 · 回波预计移入',
                 arrival_start: '2026-05-20T13:10:00+08:00', arrival_end: '2026-05-20T13:30:00+08:00' }],
-            radar: { observed_at: '2026-05-20T12:00:00+08:00', product: 'ASCN', image_size: [990,959],
-                km_pixel: 1.36, vectors: [{x:720,y:320,vx:.3,vy:-.2,speed:29.4,type:'整片回波'}],
+            radar: { observed_at: '2026-05-20T12:00:00+08:00', product: 'ASCN', image_size: [990,959], image_view: [579,171,294,294],
+                km_pixel: 1.36, system_vectors: [{
+                    x:720,y:320,vx:.3,vy:-.2,speed:29.4,type:'多单体回波',cells:3,box:[690,300,60,40]
+                }],
                 image: 'https://image.nmc.cn/product/test.PNG', districts: ['福田区'] }
         };
         const root = process.cwd();
@@ -57,8 +59,12 @@ const { chromium } = require('playwright');
         assert.equal(await page.locator('#thunder-overlay .maps figure').count(), 2);
         await page.locator('#thunder-overlay #district-map path').first().waitFor();
         assert.equal(await page.locator('#basemap').isVisible(), false);
-        assert.equal(await page.locator('#vectors').getAttribute('viewBox'), '0 0 990 959');
+        assert.equal(await page.locator('#vectors').getAttribute('viewBox'), '579 171 294 294');
+        assert.equal(await page.locator('#radar-raster').getAttribute('viewBox'), '579 171 294 294');
+        assert.equal(await page.locator('#scan').getAttribute('width'), '990');
         assert.equal(await page.locator('#vectors line[marker-end]').getAttribute('x2'), '729');
+        assert.equal(await page.locator('#vectors rect[stroke-dasharray]').count(), 1);
+        assert.equal(await page.locator('#vectors text').filter({hasText:'多单体回波'}).count(), 1);
         assert.equal(await page.locator('#nowcast-status').count(), 0);
         assert.equal(await page.getByRole('link', {name:'预报',exact:true}).getAttribute('href'), 'forecast.html');
         await page.setViewportSize({ width: 390, height: 844 });
