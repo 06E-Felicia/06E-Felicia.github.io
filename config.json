@@ -118,18 +118,168 @@
         "default_mode": "auto"
     },
     "THUNDER_ALERT_CONFIG": {
-        "enabled": false,
-        "status": "no_approaching_echo",
-        "generated_at": "2026-12-07T11:31:13+08:00",
-        "notices": [],
+        "enabled": true,
+        "status": "radar_nowcast",
+        "generated_at": "2026-12-07T17:59:57+08:00",
+        "notices": [
+            {
+                "title": "罗湖区 · 临近降水提醒",
+                "district": "罗湖区",
+                "arrival_start": "2026-12-07T18:26:57+08:00",
+                "arrival_end": "2026-12-07T18:39:57+08:00",
+                "message": "预计 18:26–18:39 回波到达区内代表点，距本次分析 27–40 分钟，估计移速 35 km/h。"
+            },
+            {
+                "title": "南山区 · 强回波核心覆盖",
+                "district": "南山区",
+                "ongoing": true,
+                "arrival_end": "2026-12-07T18:18:00+08:00",
+                "message": "最新扫描中，区内代表点已被强色阶回波覆盖。"
+            },
+            {
+                "title": "南山区 · 回波再次覆盖",
+                "district": "南山区",
+                "ongoing": true,
+                "arrival_end": "2026-12-07T18:18:00+08:00",
+                "message": "同一代表点先后出现两段回波，中间至少两次扫描出现间歇。"
+            },
+            {
+                "title": "福田区 · 回波再次覆盖",
+                "district": "福田区",
+                "ongoing": true,
+                "arrival_end": "2026-12-07T18:18:00+08:00",
+                "message": "同一代表点先后出现两段回波，中间至少两次扫描出现间歇。"
+            }
+        ],
         "radar": {
-            "coverage": {},
-            "vectors": [],
-            "core_vectors": [],
-            "system_vectors": [],
+            "coverage": {
+                "龙华区": "当前有回波",
+                "福田区": "回波再次覆盖",
+                "龙岗区": "当前有回波",
+                "南山区": "回波再次覆盖"
+            },
+            "track_types": {
+                "多时次匹配回波": 19,
+                "整片回波": 2,
+                "多单体回波": 1,
+                "雨带局部": 5
+            },
+            "vectors": [
+                {
+                    "x": 677.23,
+                    "y": 205.22,
+                    "vx": 0.25,
+                    "vy": -0.375,
+                    "type": "整片回波",
+                    "speed": 36.8
+                },
+                {
+                    "x": 651.8,
+                    "y": 244.31,
+                    "vx": 0.1667,
+                    "vy": -0.3333,
+                    "type": "多时次匹配回波",
+                    "speed": 30.4
+                },
+                {
+                    "x": 562.62,
+                    "y": 433.71,
+                    "vx": 0.0833,
+                    "vy": -0.25,
+                    "type": "多时次匹配回波",
+                    "speed": 21.5
+                }
+            ],
+            "arrival_basis": {
+                "罗湖区": "多时次匹配回波"
+            },
+            "core_vectors": [
+                {
+                    "x": 676.38,
+                    "y": 205.94,
+                    "vx": 0.25,
+                    "vy": -0.3333,
+                    "type": "整片回波",
+                    "speed": 34.0
+                },
+                {
+                    "x": 650.65,
+                    "y": 245.44,
+                    "vx": 0.1667,
+                    "vy": -0.2917,
+                    "type": "多时次匹配回波",
+                    "speed": 27.4
+                }
+            ],
+            "system_vectors": [
+                {
+                    "x": 891.5,
+                    "y": 131.5,
+                    "vx": 0.375,
+                    "vy": -0.3333,
+                    "speed": 40.9,
+                    "type": "多单体回波",
+                    "cells": 3,
+                    "box": [
+                        884,
+                        125,
+                        15,
+                        13
+                    ],
+                    "strong": false
+                },
+                {
+                    "x": 740.5,
+                    "y": 270.0,
+                    "vx": 0.2917,
+                    "vy": -0.4167,
+                    "speed": 41.5,
+                    "type": "线状回波系统",
+                    "cells": 17,
+                    "box": [
+                        695,
+                        183,
+                        91,
+                        174
+                    ],
+                    "strong": true
+                },
+                {
+                    "x": 558.5,
+                    "y": 375.5,
+                    "vx": 0.2083,
+                    "vy": -0.4583,
+                    "speed": 41.1,
+                    "type": "线状回波系统",
+                    "cells": 8,
+                    "box": [
+                        545,
+                        348,
+                        27,
+                        55
+                    ],
+                    "strong": false
+                },
+                {
+                    "x": 562.0,
+                    "y": 475.0,
+                    "vx": 0.125,
+                    "vy": -0.2917,
+                    "speed": 25.9,
+                    "type": "多单体回波",
+                    "cells": 4,
+                    "box": [
+                        556,
+                        459,
+                        12,
+                        32
+                    ],
+                    "strong": false
+                }
+            ],
             "product": "ASCN",
-            "image": "https://image.nmc.cn/product/2026/12/07/RDCP/SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_20261207031800000.PNG",
-            "observed_at": "2026-12-07T11:18:00+08:00",
+            "image": "https://image.nmc.cn/product/2026/12/07/RDCP/SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_20261207094800000.PNG",
+            "observed_at": "2026-12-07T17:48:00+08:00",
             "source_url": "https://www.nmc.cn/publish/radar/huanan.html",
             "image_size": [
                 990,
@@ -141,10 +291,12 @@
                 294,
                 294
             ],
-            "valid_until": "2026-12-07T11:48:00+08:00",
+            "valid_until": "2026-12-07T18:18:00+08:00",
             "km_pixel": 1.36,
             "core_arrivals": {},
-            "core_wet": [],
+            "core_wet": [
+                "南山区"
+            ],
             "districts": [
                 "光明区",
                 "南山区",
@@ -158,14 +310,28 @@
                 "龙岗区"
             ],
             "frame_count": 7,
-            "tracks": 0,
-            "wet_districts": []
+            "tracks": 27,
+            "wet_districts": [
+                "南山区",
+                "福田区",
+                "龙华区",
+                "龙岗区"
+            ]
         },
         "settings": {
             "default_mode": "auto"
         },
         "local_source_available": false,
-        "official_signals": []
+        "official_signals": [],
+        "valid_until": "2026-12-07T18:18:00+08:00",
+        "arrivals": {
+            "罗湖区": [
+                27,
+                40,
+                35
+            ]
+        },
+        "event_id": "radar-罗湖区|南山区-福田区||南山区"
     },
     "META": {
         "source": "深圳市气象台",
