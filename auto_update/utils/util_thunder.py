@@ -142,6 +142,8 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
         return result
     # Bulletin text can provide context only after a radar track reaches Shenzhen.
     notices = []
+    scan_deadline = parse_time(radar["valid_until"]) if radar.get("valid_until") else (
+        parse_time(radar["observed_at"]) + timedelta(minutes=25))
     for district, (early, late, speed) in sorted(arrivals.items(), key=lambda item: item[1]):
         start = now + timedelta(minutes=early)
         end = now + timedelta(minutes=late)
@@ -157,12 +159,12 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
                         "message": f"强色阶回波预计 {start:%H:%M}–{end:%H:%M} 移入，估计移速 {speed} km/h。"})
     for district in radar.get("core_wet", []):
         notices.append({"title": f"{district} · 强回波核心覆盖", "district": district, "ongoing": True,
-                        "arrival_end": timestamp(parse_time(radar["observed_at"]) + timedelta(minutes=25)),
+                        "arrival_end": timestamp(scan_deadline),
                         "message": "最新扫描中，区内代表点已被强色阶回波覆盖。"})
     for district, state in sorted(ongoing.items()):
         notices.append({"title": f"{district} · {state}", "district": district, "ongoing": True,
-                        "arrival_end": timestamp(parse_time(radar["observed_at"]) + timedelta(minutes=25)),
-                        "message": "同一代表点连续七个扫描时次出现回波。" if state == "持续覆盖"
+                        "arrival_end": timestamp(scan_deadline),
+                        "message": "同一代表点过去36分钟各可用扫描时次出现回波。" if state == "持续覆盖"
                                    else "同一代表点先后出现两段回波，中间至少两次扫描出现间歇。"})
     try:
         context = regional_notices(json.loads(_read_url(WARNING_URL)), now)
@@ -171,7 +173,7 @@ def fetch_thunder_alert(config, logger, weather=None, now=None):
         context = []
     for title, message, _, _ in local_notices(weather or {}, now) + context:
         notices.append({"title": f"背景 · {title}", "message": message})
-    expires = min(parse_time(radar["observed_at"]) + timedelta(minutes=25),
+    expires = min(scan_deadline,
                   max(parse_time(n["arrival_end"]) for n in notices if n.get("district")))
     result.update(enabled=True, status="radar_nowcast", valid_until=timestamp(expires),
                   arrivals=arrivals, event_id="radar-" + "-".join(sorted(arrivals)) + "|" + "-".join(sorted(ongoing)) + "|" + "-".join(sorted(cores)) + "|" + "-".join(radar.get("core_wet", [])), notices=notices)

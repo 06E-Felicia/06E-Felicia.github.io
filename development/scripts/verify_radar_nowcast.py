@@ -1,78 +1,223 @@
-"""Score independent radar analyses against withheld subsequent HKO scans; no disk cache."""
+"""Replay withheld South China or HKO radar scans and score first sustained radar-echo arrivals."""
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+import io
+from importlib.util import module_from_spec, spec_from_file_location
 import json
+from pathlib import Path
 import statistics
 import sys
 from urllib.error import HTTPError
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
-from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from auto_update.utils import radar_nowcast as radar
-import numpy as np
+from auto_update.utils import south_china_radar as south
+
+PRD_BOX = (111.68321, 19.98259, 116.66013, 24.58614)
+BANDS = {"all": (1, 120), "long": (60, 120)}
 
 
-def evaluate(start, cases):
-    box = radar.frames_from_index(radar.fetch(radar.INDEX))[-1][2]
-    points, districts = radar.target_grid(box)
-    km = (box[3]-box[1])*111.2/radar.SIZE
-    x, y = np.rint(points).astype(int).T
-    scores, errors = Counter(), []
-    for index in range(cases):
-        issue = start + timedelta(hours=index*3)
-        offsets = list(range(-36, 127, 6))
-
-        def load(offset):
-            at = issue + timedelta(minutes=offset)
-            for second in ("01", "02", "00", "03"):
-                url = radar.BASE + at.strftime("%Y%m%d%H%M") + second + "_rad_256.png"
-                try:
-                    return radar.decode(radar.fetch(url))
-                except HTTPError as error:
-                    if error.code != 404:
-                        raise
-            raise ValueError(f"Missing scan at {at}")
-
+def frame_bytes(at, directory=None):
+    stamp = at.strftime("%Y%m%d%H%M")
+    if directory is not None:
+        return (directory / f"{stamp}.png").read_bytes()
+    for second in ("01", "02", "00", "03"):
         try:
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                grids = list(pool.map(load, offsets))
-        except (OSError, ValueError) as error:
-            print(f"{issue}: {error}", file=sys.stderr)
-            scores["incomplete_cases"] += 1
-            continue
-        pred, _, wet = radar.predict(grids[:7], [36, 30, 24, 18, 12, 6], points, districts, km, 0)
-        scores["complete_cases"] += 1
-        observed = np.stack([grid[y, x] for grid in grids[6:]])
-        for district in set(districts)-set(wet):
-            contact = observed[:, districts == district].any(axis=1)
-            starts = np.flatnonzero(contact[:-1] & contact[1:])
-            arrival = int(starts[0])*6 if len(starts) else None
-            issued = district in pred and pred[district][0] >= 60
-            occurred = arrival is not None and 60 <= arrival <= 120
-            if issued and occurred:
-                scores["hits"] += 1
-                errors.append(abs(sum(pred[district][:2])/2-arrival))
-            elif issued:
-                scores["false_alarms"] += 1
-            elif occurred:
-                scores["misses"] += 1
-            else:
-                scores["correct_negatives"] += 1
-    hits, false, misses = [scores[k] for k in ("hits", "false_alarms", "misses")]
-    return dict(start=start.isoformat(), cases=cases, counts=dict(scores),
-                precision=hits/(hits+false) if hits+false else None,
-                recall=hits/(hits+misses) if hits+misses else None,
-                arrival_mae_minutes=statistics.mean(errors) if errors else None)
+            return radar.fetch(f"{radar.BASE}{stamp}{second}_rad_256.png")
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+    raise ValueError(f"Missing scan at {at.isoformat()}")
+
+
+def decode_hkust(data):
+    """Read the older, map-composited 480-pixel HKO pane used by HKUST."""
+    with Image.open(io.BytesIO(data)) as image:
+        if image.size != (700, 480):
+            raise ValueError("Unexpected HKUST radar archive image")
+        rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    palette = rgb[np.arange(220, 461, 16), 548]
+    if not np.array_equal(palette[-1], [0, 200, 250]):
+        raise ValueError("Unexpected HKUST rain-rate legend")
+    pane = rgb[:, :480]
+    echo = np.zeros((480, 480), dtype=bool)
+    core = np.zeros_like(echo)
+    for index, color in enumerate(palette):
+        # The composite has shaded sectors and compressed colours. Retain
+        # matches to the legend or the corresponding shaded swatch.
+        distance = np.minimum(abs(pane-color).max(axis=2), abs(pane-.70*color).max(axis=2))
+        match = distance <= 28
+        echo |= match
+        if index < 8:
+            core |= match
+    return [ndimage.gaussian_filter(mask.astype("float32"), 1) >= .35 for mask in (echo, core)]
+
+
+def hkust_pixels(coordinates):
+    # Using the displayed range rings and the HKO radar site. This is a
+    # local approximation in the domain and is only for archive comparison.
+    return (np.asarray(coordinates)-[114.172, 22.285])*[96., -104.2] + [239.5, 239.5]
+
+
+def first_arrivals(observations, districts, cadence=6):
+    # Require the same point in both observed scans. A district can contain
+    # several disconnected sites, so two independent single hits do not count.
+    persistent = observations[:-1] & observations[1:]
+    arrivals = {}
+    for district in sorted(set(districts)):
+        onset = np.flatnonzero(persistent[:, districts == district].any(axis=1))
+        if onset.size:
+            arrivals[district] = int(onset[0]) * cadence
+    return arrivals
+
+
+def score(predictions, observed, eligible, bounds, lag, counts, errors):
+    low, high = bounds
+    for district in eligible:
+        forecast = predictions.get(district)
+        actual = observed.get(district, -1) - lag
+        predicted = forecast is not None and low <= forecast[0] <= high
+        occurred = low <= actual <= high
+        if predicted and occurred:
+            counts["hits"] += 1
+            errors.append(abs((forecast[0]+forecast[1])/2-actual))
+            counts["within_30_minutes"] += errors[-1] <= 30
+        elif predicted:
+            counts["false_alarms"] += 1
+        elif occurred:
+            counts["misses"] += 1
+        else:
+            counts["correct_negatives"] += 1
+
+
+def summarize(counts, errors):
+    hits, false, misses = (int(counts[key]) for key in ("hits", "false_alarms", "misses"))
+    return {
+        **{key: int(counts[key]) for key in ("hits", "false_alarms", "misses", "correct_negatives", "within_30_minutes")},
+        "precision": hits/(hits+false) if hits+false else None,
+        "recall": hits/(hits+misses) if hits+misses else None,
+        "csi": hits/(hits+false+misses) if hits+false+misses else None,
+        "arrival_mae_minutes": statistics.mean(errors) if errors else None,
+    }
+
+
+def targets(box, region, project=None):
+    if region == "shenzhen":
+        if project is None:
+            return radar.target_grid(box)
+        stations = json.loads(radar.TARGETS.read_text())["stations"]
+        return project([(p["lon"], p["lat"]) for p in stations]), np.array([p["district"] for p in stations])
+    # Fixed independent transfer grid throughout the inland and offshore PRD.
+    # Each point is scored individually; these are not Shenzhen districts.
+    west, south_lat, east, north = box
+    lons = np.arange(112.6, 115.51, .18)
+    lats = np.arange(21.2, 23.55, .18)
+    ll = [(lon, lat) for lat in lats for lon in lons]
+    xy = [[(lon-west)/(east-west)*radar.SIZE-.5, (north-lat)/(north-south_lat)*radar.SIZE-.5]
+          for lon, lat in ll]
+    return (project(ll) if project else np.array(xy)), np.array([f"{lon:.2f},{lat:.2f}" for lon, lat in ll])
+
+
+def evaluate(issues, box, loader, predictors, lag=0, region="shenzhen", *,
+             project=None, km=None, cadence=6):
+    points, districts = targets(box, region, project)
+    km = km or (box[3]-box[1])*111.2/radar.SIZE
+    history = list(range(36, 0, -cadence))
+    issue_index = len(history)
+    x, y = np.rint(points).astype(int).T
+    accum = {(name, layer, band): (Counter(), []) for name in predictors
+             for layer in ("echo", "core") for band in BANDS}
+    failures, completed = [], []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for issue in issues:
+            times = [issue+timedelta(minutes=offset) for offset in range(-36, 121+cadence, cadence)]
+            tasks = [pool.submit(loader, at) for at in times]
+            layers = []
+            for at, task in zip(times, tasks):
+                try:
+                    layers.append(task.result())
+                except (OSError, ValueError) as error:
+                    failures.append({"issue": issue.isoformat(), "scan": at.isoformat(), "error": str(error)})
+                    break
+            if len(layers) != len(times):
+                for task in tasks:
+                    task.cancel()
+                continue
+            completed.append(issue.isoformat())
+            for layer, grids in zip(("echo", "core"), zip(*layers)):
+                observations = np.array([ndimage.maximum_filter(grid, size=3)[y, x] for grid in grids[issue_index:]])
+                observed = first_arrivals(observations, districts, cadence)
+                eligible = sorted(set(districts)-set(districts[observations[0]]))
+                for name, predict in predictors.items():
+                    forecasts, _, _ = predict(grids[:issue_index+1], history, points, districts, km, lag)
+                    for band, bounds in BANDS.items():
+                        score(forecasts, observed, eligible, bounds, lag, *accum[name, layer, band])
+    return {"region": region, "scan_age_minutes": lag, "complete": completed, "incomplete": failures,
+            "scores": {name: {layer: {band: summarize(*accum[name, layer, band]) for band in BANDS}
+                              for layer in ("echo", "core")} for name in predictors}}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("start", type=datetime.fromisoformat, nargs="+", help="Scan times in HKT")
+    parser.add_argument("--cases", type=int, default=4, help="Number of scans to replay per start")
+    parser.add_argument("--step", type=int, default=180, help="Minutes between replays")
+    parser.add_argument("--lag", type=int, default=0, help="Minutes from scan to issuance")
+    parser.add_argument("--region", choices=("shenzhen", "prd"), default="shenzhen")
+    parser.add_argument("--source", choices=("nmc", "hko", "hkust"), default="nmc")
+    parser.add_argument("--frames-dir", type=Path, help="Directory of YYYYMMDDHHMM.png files in HKT (HKO also needs box.json)")
+    parser.add_argument("--baseline", type=Path, help="Path to a previous radar_nowcast.py")
+    args = parser.parse_args()
+    if args.cases < 1 or args.step < 6 or args.step % 6 or not 0 <= args.lag <= 24:
+        parser.error("Use positive case/step values on a six-minute grid and a lag of 0–24 minutes")
+    starts = [at.astimezone(radar.HKT) if at.tzinfo else at.replace(tzinfo=radar.HKT) for at in args.start]
+    if any(at.minute % 6 or at.second or at.microsecond for at in starts):
+        parser.error("Start times must be exact six-minute HKT scan times")
+    issues = sorted({at + timedelta(minutes=i*args.step) for at in starts for i in range(args.cases)})
+    if args.source == "hkust" and (not args.frames_dir or args.step % 12 or any(at.minute % 12 for at in starts)):
+        parser.error("HKUST needs local archive frames and exact 12-minute time steps")
+    if args.source != "hko":
+        box = PRD_BOX
+    elif args.frames_dir:
+        box = json.loads((args.frames_dir / "box.json").read_text())
+    else:
+        box = radar.frames_from_index(radar.fetch(radar.INDEX))[-1][2]
+    predictors = {"current": radar.predict}
+    if args.baseline:
+        spec = spec_from_file_location("baseline", args.baseline)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        predictors["baseline"] = module.predict
+
+    @lru_cache(maxsize=48)
+    def load(at):
+        if args.source == "hko":
+            return radar.decode_layers(frame_bytes(at, args.frames_dir))
+        if args.source == "hkust":
+            return decode_hkust(frame_bytes(at, args.frames_dir))
+        if args.frames_dir:
+            data = frame_bytes(at, args.frames_dir)
+        else:
+            utc = at.astimezone(timezone.utc)
+            endpoint = "https://eia-data.com/wp-json/api/get?url=%2Fradar%2Fframe&is_image=1&product=ASCN&time="
+            data = radar.fetch(endpoint + utc.strftime("%Y%m%d%H%M"))
+        return south.decode_layers(data, archived=True)
+
+    projection = {"project": south.target_pixels, "km": south.KM_PIXEL} if args.source == "nmc" else {}
+    if args.source == "hkust":
+        projection = {"project": hkust_pixels, "km": 256/240, "cadence": 12}
+    result = evaluate(issues, box, load, predictors, args.lag, args.region, **projection)
+    result["source"] = args.source
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result["complete"] else 1
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("start", help="First archived analysis, YYYY-MM-DDTHH:MM in HKT")
-    parser.add_argument("--cases", type=int, default=4)
-    args = parser.parse_args()
-    start = datetime.fromisoformat(args.start).replace(tzinfo=radar.HKT)
-    if start.minute % 6 or args.cases < 1:
-        parser.error("Use a six-minute radar slot and at least one case")
-    print(json.dumps(evaluate(start, args.cases), ensure_ascii=False))
+    sys.exit(main())

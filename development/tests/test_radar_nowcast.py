@@ -63,9 +63,9 @@ class RadarTests(unittest.TestCase):
     def test_missing_or_stale_radar_fails_before_fetching_images(self):
         from datetime import timedelta
         now = datetime.now(radar.HKT)
-        for dt in (-16, 1, 0):
-            entries = [(now+timedelta(minutes=dt), "sample", (111, 20, 116, 24))]
-            with patch.object(radar, "frames_from_index", return_value=entries), patch.object(radar, "fetch") as fetch:
+        for dt in (-25, 1, 0):
+            entries = {now+timedelta(minutes=dt): "sample"}
+            with patch.object(radar.south, "frames_from_page", return_value=entries), patch.object(radar, "fetch") as fetch:
                 with self.assertRaises((ValueError, KeyError)):
                     radar.run(now)
                 fetch.assert_called_once()
@@ -94,3 +94,43 @@ class RadarTests(unittest.TestCase):
         for i in [0, 1, 5, 6]:
             grids[i][75, 98] = True
         self.assertEqual(radar.contact_history(grids, points, np.array(["近", "远"]))["远"], "回波再次覆盖")
+
+    def test_south_china_projection_and_timestamp(self):
+        from datetime import timezone
+        path = ("https://image.nmc.cn/product/2026/12/07/RDCP/"
+                "SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_20261207020000000.PNG")
+        feeds = radar.south.frames_from_page((path+" "+path).encode())
+        self.assertEqual(feeds, {datetime(2026, 12, 7, 2, tzinfo=timezone.utc): path})
+        projection = radar.south.target_pixels([(114.17, 22.30)])[0] + np.array(radar.south.CROP[:2])
+        np.testing.assert_allclose(projection, [733, 338], atol=2)
+
+    def test_joint_fit_recovers_deforming_echo(self):
+        mask = np.ones((8, 12), dtype=bool)
+        history = {}
+        for minutes in range(6, 37, 6):
+            grid = np.zeros((100, 120), dtype=bool)
+            left = 65-minutes//2
+            grid[40:48, left:left+12] = True
+            # The oldest frame has a smaller footprint, so its independent
+            # translation no longer clears the legacy Dice threshold.
+            if minutes == 36:
+                grid[40:48, left+4:left+12] = False
+            history[minutes] = grid
+        self.assertIsNone(radar.motion(mask, 40, 65, history[36], 36, 1))
+        velocity, quality = radar.coherent_motion(mask, 40, 65, history, 1)
+        np.testing.assert_allclose(velocity, [.5, 0], atol=.05)
+        self.assertGreater(quality, .59)
+
+    def test_south_china_palette_does_not_track_the_basemap(self):
+        import io
+        from PIL import Image, ImageDraw
+        image = Image.new("RGB", (990, 959), (178, 228, 253))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((236, 883, 280, 898), fill=(109, 250, 61))
+        draw.rectangle((590, 230, 605, 245), fill=(109, 250, 61))
+        draw.rectangle((610, 230, 625, 245), fill=(255, 0, 0))
+        encoded = io.BytesIO()
+        image.save(encoded, format="PNG")
+        echo, core = radar.south.decode_layers(encoded.getvalue())
+        self.assertEqual(np.count_nonzero(echo), 512)
+        self.assertEqual(np.count_nonzero(core), 256)

@@ -38,9 +38,8 @@ const RadarMaps = (() => {
     function drawVectors(radar) {
         const overlay=el("vectors");overlay.replaceChildren();
         if(!radar || !radar.km_pixel)return;
-        const size=radar.grid_size;
-        overlay.setAttribute("viewBox",`0 0 ${size} ${size}`);
-        const [west,south,east,north]=radar.bounds;
+        const [width,height]=radar.image_size || [radar.grid_size,radar.grid_size];
+        overlay.setAttribute("viewBox",`0 0 ${width} ${height}`);
         const defs=svg("defs",{});overlay.append(defs);
         for(const [key,color] of [["vectors","#ffffff"],["core_vectors","#ff8ebf"]]){
             const marker=svg("marker",{id:key+"-head",viewBox:"0 0 6 6",refX:5,refY:3,markerWidth:4,markerHeight:4,orient:"auto"});
@@ -52,23 +51,28 @@ const RadarMaps = (() => {
                 const title=svg("title",{});title.textContent=t.type+" · "+t.speed+" km/h";arrow.append(title);overlay.append(arrow);
             }
         }
-        for(const [lon,lat,name] of [[114.06,22.55,"深圳"],[114.17,22.30,"香港"]]){
-            const x=(lon-west)/(east-west)*size,y=(north-lat)/(north-south)*size;
+        if(radar.bounds) for(const [lon,lat,name] of [[114.06,22.55,"深圳"],[114.17,22.30,"香港"]]){
+            const [west,south,east,north]=radar.bounds;
+            const x=(lon-west)/(east-west)*width,y=(north-lat)/(north-south)*height;
             overlay.append(svg("circle",{cx:x,cy:y,r:2,fill:"white"}));
             const label=svg("text",{x:x+3,y,fill:"white","font-size":10});label.textContent=name;overlay.append(label);
         }
-        const length=20/radar.km_pixel;
-        overlay.append(svg("line",{x1:12,x2:12+length,y1:size-15,y2:size-15,stroke:"white","stroke-width":2}));
-        const scale=svg("text",{x:12,y:size-21,fill:"white","font-size":10});scale.textContent="40 km/h";overlay.append(scale);
+        const length=20/radar.km_pixel, scaleY=radar.product==="ASCN"?height-140:height-20;
+        overlay.append(svg("rect",{x:8,y:scaleY-19,width:66,height:25,rx:3,fill:"#172a3a"}));
+        overlay.append(svg("line",{x1:13,x2:13+length,y1:scaleY,y2:scaleY,stroke:"white","stroke-width":2}));
+        const scale=svg("text",{x:13,y:scaleY-6,fill:"white","font-size":10});scale.textContent="40 km/h";overlay.append(scale);
     }
     function render(){
-        const radar=data?.radar || {}, at=Date.parse(radar.observed_at), age=Date.now()-at;
-        const fresh=age>=0 && age<25*60000 && !["disabled","source_error"].includes(data?.status);
+        const radar=data?.radar || {}, at=Date.parse(radar.observed_at), now=Date.now();
+        const expiry=radar.valid_until ? Date.parse(radar.valid_until) : at+25*60000;
+        const fresh=now>=at && now<expiry && !["disabled","source_error"].includes(data?.status);
         if (el("analysis-status")) el("analysis-status").textContent=data?.status==="disabled"?"后台监测已关闭":fresh?"未来两小时降水外推":"暂无有效雷达分析";
         const [west,south,east,north]=radar.bounds || [111.68321,19.98259,116.66013,24.58614];
+        el("basemap").style.display=radar.product==="ASCN" ? "none" : "";
+        el("radar-heading").textContent=radar.image?.startsWith("https://www.hko.gov.hk/") ? "香港天文台雷达" : "华南雷达拼图";
         el("basemap").setAttribute("viewBox",`${west} ${-north} ${east-west} ${north-south}`);
         const image=el("scan"),url=radar.image;
-        if(fresh && typeof url==="string" && url.startsWith("https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/")){
+        if(fresh && typeof url==="string" && (url.startsWith("https://image.nmc.cn/product/") || url.startsWith("https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/"))){
             if(image.getAttribute("src")!==url){image.hidden=false;el("scan-error").textContent="";image.src=url;}
         }else{image.hidden=true;image.removeAttribute("src");el("scan-error").textContent="暂无有效回波图";}
         drawVectors(fresh && !image.hidden ? radar : null);
@@ -87,7 +91,7 @@ const RadarMaps = (() => {
         data=snapshot;
         if(!el("scan")){
             el("radar-maps").innerHTML=`<div class="maps">
-            <figure><h2>香港天文台雷达</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><img id="scan" hidden alt="香港天文台 256 公里降水回波"><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br>海岸线底图：Natural Earth。箭头长度为按当前速度移动 30 分钟的距离。白色为降水回波，粉色为强回波核心。</figcaption></figure>
+            <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><img id="scan" hidden alt="华南降水雷达拼图"><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br>箭头长度为按当前速度移动 30 分钟的距离。白色为降水回波，粉色为强回波核心。</figcaption></figure>
             <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
         </div>`;
     el("scan").onerror=()=>{el("scan").hidden=true;drawVectors(null);el("scan-error").textContent="回波图暂不可用";};

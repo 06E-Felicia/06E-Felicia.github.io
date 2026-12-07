@@ -40,7 +40,17 @@ def main():
     previous = config_service.get_value("THUNDER_ALERT_CONFIG", {})
     if VERIFICATION.exists():
         previous = {"verification": json.loads(VERIFICATION.read_text())}
+    # Keep existing totals for audit and start a fresh evaluation on ASCN.
+    stored = previous.get("verification", {})
+    if stored.get("product") == "ASCN":
+        legacy = stored.get("previous_product")
+    else:
+        legacy = {key: value for key, value in stored.items() if key != "pending"} or None
+        previous = {}
     totals = update_verification(previous, alert, alert["radar"].get("districts", []))
+    totals["product"] = "ASCN"
+    if legacy:
+        totals["previous_product"] = legacy
     VERIFICATION.write_text(json.dumps(totals, ensure_ascii=False, indent=2) + "\n")
     weather_data["THUNDER_MONITOR_CONFIG"] = monitor_settings
 

@@ -1,4 +1,4 @@
-"""Object-based advection of georeferenced HKO 256 km radar echoes."""
+"""Track and extrapolate South China composite radar echoes."""
 import io
 import json
 import math
@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.request import urlopen
+
+from . import south_china_radar as south
 
 import numpy as np
 from PIL import Image
@@ -76,8 +78,8 @@ def target_grid(box):
     return xy, np.array([p["district"] for p in points])
 
 
-def motion(mask, top, left, previous, minutes, km_pixel):
-    """Find the shift with the best Dice overlap, allowing shape changes."""
+def motion_scores(mask, top, left, previous, minutes, km_pixel):
+    """Return Dice scores in the physical displacement search window."""
     radius = math.ceil(100 / 60 * minutes / km_pixel)
     h, w = mask.shape
     y0, x0 = max(0, top-radius), max(0, left-radius)
@@ -85,11 +87,46 @@ def motion(mask, top, left, previous, minutes, km_pixel):
     area = signal.fftconvolve(search, np.ones(mask.shape), mode="valid")
     overlap = signal.fftconvolve(search, mask[::-1, ::-1], mode="valid")
     score = 2 * overlap / (mask.sum() + area)
-    y, x = np.unravel_index(score.argmax(), score.shape)
-    d = np.array([left-x0-x, top-y0-y])
-    if score[y, x] < .58 or np.linalg.norm(d)*km_pixel*60/minutes > 100:
+    return score, np.array([left-x0, top-y0])
+
+
+def motion(mask, top, left, previous, minutes, km_pixel):
+    scores, origin = motion_scores(mask, top, left, previous, minutes, km_pixel)
+    y, x = np.unravel_index(scores.argmax(), scores.shape)
+    shift = origin - [x, y]
+    if scores[y, x] < .58 or np.linalg.norm(shift)*km_pixel*60/minutes > 100:
         return None
-    return d / minutes
+    return shift / minutes
+
+
+def coherent_motion(mask, top, left, history, km_pixel):
+    """Fit one velocity to several full score surfaces, not their separate peaks."""
+    # Candidate velocities have integer displacements at 24 minutes, with
+    # sub-pixel interpolation in the score surfaces for each independent lag.
+    lags = [m for m in (6, 12, 18, 24, 30, 36) if m in history]
+    if len(lags) < 3:
+        return None
+    radius = math.ceil(100 / 60 * 24 / km_pixel)
+    dy, dx = np.mgrid[-radius:radius+1, -radius:radius+1]
+    velocity = np.array([dx, dy]) / 24
+    speeds = np.linalg.norm(velocity, axis=0)*km_pixel*60
+    fields = []
+    for minutes in lags:
+        scores, origin = motion_scores(mask, top, left, history[minutes], minutes, km_pixel)
+        px, py = origin[:, None, None] - velocity*minutes
+        fields.append(ndimage.map_coordinates(scores, [py, px], order=1, prefilter=False))
+    fields = np.array(fields)
+    # An older deformation can lower overlap. Require both recent agreement
+    # and persistence to at least 24 minutes, plus a gain over zero displacement.
+    objective = fields.mean(axis=0)
+    feasible = ((fields[lags.index(12)] >= .57)
+                & (np.median(fields, axis=0) >= .53)
+                & (np.max(fields[np.array(lags) >= 24], axis=0) >= .51)
+                & (speeds >= 8) & (speeds <= 100))
+    best = np.unravel_index(np.where(feasible, objective, -1).argmax(), objective.shape)
+    if not feasible[best] or objective[best] < objective[radius, radius]+ .06:
+        return None
+    return velocity[:, best[0], best[1]], float(objective[best])
 
 
 def echo_objects(grid):
@@ -143,7 +180,7 @@ def contact_history(grids, points, districts):
     patterns = {}
     for d in set(districts):
         series = scans[:, districts == d]
-        if series.all(axis=0).any():
+        if len(series) >= 4 and series.all(axis=0).any():
             patterns[d] = "持续覆盖"
         elif len(series) >= 7 and ((series[0] & series[1]) & ~(series[2] | series[3]) &
                                    (series[-2] & series[-1])).any():
@@ -160,27 +197,49 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
     wet = set(districts[current[py, px]])
     arrivals = {}
     tracks = 0
+    dry_indices = {d: np.flatnonzero(districts == d) for d in sorted(set(districts)-wet)}
+    sample_times = np.arange(0, 124, 3)
     for top, left, mask, kind in echo_objects(grids[-1]):
-        if mask.sum() * km_pixel**2 < 20:
+        area = mask.sum() * km_pixel**2
+        if area < 12:
             continue
         lags = [36, 24, 12]
         vectors = [motion(mask, top, left, history[m], m, km_pixel) for m in lags]
+        turn = rotation_rate(vectors, lags) if all(v is not None for v in vectors) else 0.
+        fitted = False
         horizon = 120
-        if any(v is None for v in vectors):
+        velocity = None
+        if all(v is not None for v in vectors):
+            estimate = vectors[-1] if turn else np.median(vectors, axis=0)
+            if turn or max(np.linalg.norm(v-estimate) for v in vectors) <= .22*np.linalg.norm(estimate) + .025:
+                velocity = estimate
+        if velocity is None:
+            fit = coherent_motion(mask, top, left, history, km_pixel)
+            if fit is not None:
+                velocity, quality = fit
+                fitted = True
+                if quality < .59 or area < 28:
+                    horizon = 60
+        if velocity is None:
             if 6 not in history or vectors[-1] is None:
                 continue
             recent = motion(mask, top, left, history[6], 6, km_pixel)
             if recent is None:
                 continue
-            lags, vectors, horizon, kind = [12, 6], [vectors[-1], recent], 30, "短时发展回波"
-        turn = rotation_rate(vectors, lags)
-        velocity = vectors[-1] if turn else np.median(vectors, axis=0)
+            vectors, horizon, kind = [vectors[-1], recent], 30, "短时发展回波"
+            velocity = np.median(vectors, axis=0)
+            if np.linalg.norm(recent-vectors[0]) > .44*np.linalg.norm(velocity)+.05:
+                continue
         speed = np.linalg.norm(velocity)
-        if speed*km_pixel*60 < 8 or (not turn and max(np.linalg.norm(v-velocity) for v in vectors) > .22*speed + .025):
+        if speed*km_pixel*60 < 8:
             continue
+        if area < 20 and not fitted:
+            horizon = min(horizon, 30)
         tracks += 1
         if turn:
             kind = "转向回波"
+        elif fitted:
+            kind = "多时次匹配回波"
         if diagnostics is not None:
             counts = diagnostics.setdefault("track_types", {})
             counts[kind] = counts.get(kind, 0)+1
@@ -191,11 +250,19 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
                 "type": kind, "speed": round(speed*km_pixel*60, 1)})
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
-        times = np.arange(0, horizon+1, 3)
-        scenarios = [velocity, *vectors, .85*velocity, 1.15*velocity]
+        times = sample_times[sample_times <= horizon]
+        if fitted:
+            # Joint fit has a single best speed. Test sensitivity to both
+            # speed and heading instead of counting that solution repeatedly.
+            vx, vy = velocity
+            lateral = np.array([-vy, vx])
+            scenarios = [velocity, .85*velocity, 1.15*velocity,
+                         velocity+.12*lateral, velocity-.12*lateral]
+        else:
+            scenarios = [velocity, *vectors, .85*velocity, 1.15*velocity]
         if turn:
             scenarios = [velocity*k for k in (.85, 1., 1.15) for _ in range(3)]
-        district_hits = {d: [] for d in set(districts)-wet}
+        district_hits = {d: [] for d in dry_indices}
         for i, v in enumerate(scenarios):
             path = displacement(times, v, turn*(.6, 1., 1.4)[i%3])
             paths = points[None, :, :] - path[:, None, :]
@@ -204,16 +271,19 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
             y -= top
             inside = (x >= 0) & (y >= 0) & (x < mask.shape[1]) & (y < mask.shape[0])
             hit = inside & mask[y.clip(0, mask.shape[0]-1), x.clip(0, mask.shape[1]-1)]
-            for district, hits in district_hits.items():
-                contact = hit[:, districts == district].any(axis=1)
-                starts = np.flatnonzero(contact[:-1] & contact[1:])
-                if len(starts):
-                    hits.append(times[starts[0]])
+            persistent = hit[:-1] & hit[1:]
+            first = np.where(persistent.any(axis=0), persistent.argmax(axis=0), len(times))
+            for district, idx in dry_indices.items():
+                onset = first[idx].min()
+                if onset < len(times):
+                    district_hits[district].append(times[onset])
         for district, hits in district_hits.items():
             if len(hits) < len(scenarios)-1:
                 continue
             low, high = min(hits)-age, max(hits)-age
             if low < 1 or high-low > 36:
+                continue
+            if fitted and low >= 60 and (len(hits) < len(scenarios) or high-low > 24):
                 continue
             candidate = (math.floor(low), math.ceil(high), round(speed*km_pixel*60))
             if district not in arrivals or candidate < arrivals[district]:
@@ -224,31 +294,39 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None):
 
 
 def run(now):
-    entries = frames_from_index(fetch(INDEX))
+    entries = south.frames_from_page(fetch(south.INDEX))
     if not entries:
-        raise ValueError("Radar index empty")
-    at, url, box = entries[-1]
+        raise ValueError("ASCN radar index empty")
+    at = max(entries)
     age = (now-at).total_seconds()/60
-    if not 0 <= age <= 15:
+    if not 0 <= age <= 24:
         raise ValueError("Radar sequence stale or future dated")
-    by_time = {t: (u, b) for t, u, b in entries}
-    minutes = [36, 30, 24, 18, 12, 6]
-    selected = [by_time[at-timedelta(minutes=m)] for m in [*minutes, 0]]
-    if any(b != box for _, b in selected):
-        raise ValueError("Radar grid changed")
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        images = list(pool.map(fetch, [u for u, _ in selected]))
-    points, districts = target_grid(box)
-    km_pixel = (box[3]-box[1])*111.2/SIZE
-    grids, cores = zip(*(decode_layers(img) for img in images))
+    times = {m: at-timedelta(minutes=m) for m in (36, 30, 24, 18, 12, 6, 0)}
+    if any(times[m] not in entries for m in (36, 24, 12)):
+        raise ValueError("Incomplete ASCN radar history")
+    minutes = [m for m in times if m and times[m] in entries]
+    selected = [entries[times[m]] for m in [*minutes, 0]]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        images = list(pool.map(fetch, selected))
+    stations = json.loads(TARGETS.read_text())["stations"]
+    points = south.target_pixels([(s["lon"], s["lat"]) for s in stations])
+    districts = np.array([s["district"] for s in stations])
+    grids, cores = zip(*(south.decode_layers(img) for img in images))
     details = {"coverage": contact_history(grids, points, districts)}
-    arrivals, tracks, wet = predict(grids, minutes, points, districts, km_pixel, age, details)
+    arrivals, tracks, wet = predict(grids, minutes, points, districts, south.KM_PIXEL, age, details)
     core_details = {}
-    core_arrivals, _, core_wet = predict(cores, minutes, points, districts, km_pixel, age, core_details)
-    details.update(core_vectors=core_details.get("vectors", []), grid_size=SIZE, km_pixel=km_pixel, bounds=box)
-    details.update(core_arrivals=core_arrivals, core_wet=core_wet)
-    return {**details, "image": url, "observed_at": at.isoformat(), "source_url": INDEX,
-            "districts": sorted(set(districts)), "frame_count": len(selected), "tracks": tracks, "wet_districts": wet}, arrivals
+    core_arrivals, _, core_wet = predict(cores, minutes, points, districts, south.KM_PIXEL, age, core_details)
+    details["core_vectors"] = core_details.get("vectors", [])
+    for key in ("vectors", "core_vectors"):
+        for track in details.get(key, []):
+            track["x"] += south.CROP[0]
+            track["y"] += south.CROP[1]
+    return {**details, "product": "ASCN", "image": entries[at], "observed_at": at.astimezone(HKT).isoformat(),
+            "source_url": south.INDEX, "image_size": [south.IMAGE_WIDTH, south.IMAGE_HEIGHT],
+            "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat(),
+            "km_pixel": south.KM_PIXEL, "core_arrivals": core_arrivals, "core_wet": core_wet,
+            "districts": sorted(set(districts)), "frame_count": len(selected), "tracks": tracks,
+            "wet_districts": wet}, arrivals
 
 
 def update_verification(previous, result, district_names):

@@ -10,7 +10,8 @@ const ThunderAlerts = (() => {
     function valid(now = new Date()) {
         const generated = Date.parse(config.generated_at), expiry = Date.parse(config.valid_until);
         const scan = Date.parse(config.radar?.observed_at);
-        return scan <= now.getTime() && now.getTime() - scan < 25 * 60000
+        const scanExpiry = config.radar?.valid_until ? Date.parse(config.radar.valid_until) : scan + 25 * 60000;
+        return scan <= now.getTime() && now.getTime() < scanExpiry
             && defaultMode !== "off" && config.status === "radar_nowcast" && config.enabled === true && Array.isArray(config.notices)
             && config.notices.some(n => n.district && Date.parse(n.arrival_end) > now.getTime())
             && generated <= now.getTime() && now.getTime() < expiry && now.getTime() - generated < 45 * 60000;

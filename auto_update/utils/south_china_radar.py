@@ -1,0 +1,63 @@
+"""South China composite radar from the National Meteorological Centre."""
+import io
+import re
+from datetime import datetime, timezone
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage
+
+INDEX = "https://www.nmc.cn/publish/radar/huanan.html"
+IMAGE_PREFIX = "https://image.nmc.cn/product/"
+IMAGE_WIDTH = 990
+IMAGE_HEIGHT = 959
+CROP = (475, 95, 950, 565)
+KM_PIXEL = 1.36
+# Local affine registration against the Natural Earth coast around the Pearl
+# River Delta. Coordinates describe this specific published ASCN image layout.
+IMAGE_PROJECTION = ((71.2053, .4128, 721.3561), (.4473, -78.9261, 321.5138))
+PALETTE = np.array([
+    (109, 250, 61), (0, 216, 0), (1, 144, 0), (255, 255, 0),
+    (231, 192, 0), (255, 144, 0), (255, 0, 0), (214, 0, 0),
+    (192, 0, 0), (255, 0, 240), (150, 0, 180), (173, 144, 240),
+])
+FRAME_URL = re.compile(
+    r'https://image\.nmc\.cn/product/\d{4}/\d{2}/\d{2}/RDCP/'
+    r'SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_(\d{12})\d{5}\.PNG'
+)
+
+
+def frames_from_page(data):
+    entries = {}
+    for match in FRAME_URL.finditer(data.decode("utf-8", errors="replace")):
+        at = datetime.strptime(match[1], "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+        entries[at] = match[0]
+    return entries
+
+
+def target_pixels(coordinates):
+    points = np.asarray(coordinates)
+    centered = points - [114, 22.5]
+    image_points = centered @ np.asarray(IMAGE_PROJECTION)[:, :2].T + np.asarray(IMAGE_PROJECTION)[:, 2]
+    return image_points - CROP[:2] - .5
+
+
+def decode_layers(data, archived=False):
+    with Image.open(io.BytesIO(data)) as image:
+        if image.format != "PNG" or image.size not in ((990, 959), (990, 958)):
+            raise ValueError("Unexpected ASCN image format")
+        # Legend sample detects changes in the raster layout before issuing
+        # warnings. Archived video frames have modest compression artefacts.
+        key = np.asarray(image.convert("RGB").crop((240, 891, 241, 892))).astype(int)[0, 0]
+        tolerance = 24 if archived else 2
+        if abs(key - PALETTE[0]).max() > tolerance:
+            raise ValueError("Unexpected ASCN reflectivity legend")
+        rgb = np.asarray(image.convert("RGB").crop(CROP), dtype=np.int16)
+    masks = []
+    for colors in (PALETTE, PALETTE[5:]):
+        match = np.zeros(rgb.shape[:2], dtype=bool)
+        for color in colors:
+            delta = abs(rgb - color)
+            match |= delta.max(axis=2) <= tolerance
+        masks.append(ndimage.gaussian_filter(match.astype(np.float32), .85) >= .32)
+    return masks
