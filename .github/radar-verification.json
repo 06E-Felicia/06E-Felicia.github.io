@@ -1,17 +1,15 @@
 {
   "cases": 0,
-  "incomplete": 7,
+  "incomplete": 8,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1796719316,
-    "last_scan": 1796718600,
-    "last_wet": [],
-    "districts": [
-      "光明区",
+    "issue": 1796763528,
+    "last_scan": 1796762520,
+    "last_wet": [
       "南山区",
       "坪山区",
       "大鹏新区",
@@ -21,6 +19,9 @@
       "罗湖区",
       "龙华区",
       "龙岗区"
+    ],
+    "districts": [
+      "光明区"
     ],
     "arrived": {},
     "forecast": {}
