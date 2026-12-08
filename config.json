@@ -120,22 +120,22 @@
     "THUNDER_ALERT_CONFIG": {
         "enabled": true,
         "status": "radar_nowcast",
-        "generated_at": "2026-12-08T10:48:22+08:00",
+        "generated_at": "2026-12-08T10:51:02+08:00",
         "notices": [
             {
                 "title": "光明区 · 临近降水提醒",
                 "district": "光明区",
                 "echo_color": "yellow",
-                "arrival_start": "2026-12-08T10:53:22+08:00",
-                "arrival_end": "2026-12-08T11:15:22+08:00",
-                "message": "预计 10:53–11:15 回波到达区内代表点，距本次分析 5–27 分钟，估计移速 31 km/h。"
+                "arrival_start": "2026-12-08T10:53:02+08:00",
+                "arrival_end": "2026-12-08T11:15:02+08:00",
+                "message": "预计 10:53–11:15 回波到达区内代表点，距本次分析 2–24 分钟，估计移速 31 km/h。"
             },
             {
                 "title": "光明区 · 红波预计覆盖",
                 "district": "光明区",
                 "echo_color": "red",
-                "arrival_start": "2026-12-08T11:44:22+08:00",
-                "arrival_end": "2026-12-08T12:12:22+08:00",
+                "arrival_start": "2026-12-08T11:44:02+08:00",
+                "arrival_end": "2026-12-08T12:12:02+08:00",
                 "message": "红波预计 11:44–12:12 移入，估计移速 15 km/h。"
             },
             {
@@ -887,8 +887,8 @@
             "arrow_minutes": 60,
             "red_arrivals": {
                 "光明区": [
-                    56,
-                    84,
+                    53,
+                    81,
                     15
                 ]
             },
@@ -1084,8 +1084,8 @@
         "valid_until": "2026-12-08T11:06:00+08:00",
         "arrivals": {
             "光明区": [
-                5,
-                27,
+                2,
+                24,
                 31
             ]
         },
