@@ -194,7 +194,8 @@ class RadarTests(unittest.TestCase):
         self.assertIn("路径内", arrivals)
         self.assertNotIn("间隙", arrivals)
         self.assertEqual(tracks, 1)
-        mapped = radar.map_tracks(details["vectors"], details["vectors"], grouping, 1)
+        history = dict(zip([36, 24, 12, 0], grids))
+        mapped = radar.map_tracks(details["vectors"], details["vectors"], grouping, 1, history)
         self.assertEqual(mapped["vectors"], [])
         self.assertEqual(mapped["core_vectors"], [])
         system, = mapped["system_vectors"]
@@ -272,6 +273,27 @@ class RadarTests(unittest.TestCase):
         self.assertLess(abs(vector[1]), .12)
         self.assertGreater(tip[0], 125)
         self.assertIsNone(radar.leading_edge_motion(*section, scans(False), 1))
+
+    def test_motion_labels_reject_mismatched_echoes_and_keep_supported_fast_motion(self):
+        lags = (6, 12, 18, 24, 30, 36)
+        def echo_history(shifts):
+            result = {}
+            for lag, (dx, dy) in zip(lags, shifts):
+                frame = np.zeros((180, 200), dtype=bool)
+                frame[60-dy:70-dy, 100-dx:113-dx] = True
+                frame[70-dy:76-dy, 109-dx:113-dx] = True
+                result[lag] = frame
+            return result
+        mask = echo_history([(0, 0)])[6][60:76, 100:113]
+        stable = echo_history([(round(1.4*m), 0) for m in lags])
+        velocity = radar.verified_motion(60, 100, mask, stable, 1)
+        self.assertAlmostEqual(velocity[0]*60, 84, delta=3)
+        self.assertAlmostEqual(velocity[1], 0)
+        jumps = echo_history([(3,-3), (6,-6), (-15,18), (-12,15), (-6,8), (-9,7)])
+        self.assertIsNone(radar.verified_motion(60, 100, mask, jumps, 1))
+        isolated_bad_match = echo_history([(3,-3), (6,-6), (-15,18), (12,-12), (15,-15), (18,-18)])
+        velocity = radar.verified_motion(60, 100, mask, isolated_bad_match, 1)
+        np.testing.assert_allclose(velocity, [.5, -.5], atol=.12)
 
     def test_corner_annotations_keep_speed_next_to_unobstructed_one_hour_arrows(self):
         from auto_update.utils import radar_overlay

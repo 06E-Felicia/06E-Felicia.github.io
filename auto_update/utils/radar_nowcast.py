@@ -354,10 +354,15 @@ def leading_edge_motion(top, left, mask, history, km_pixel):
                 or (steps < -bin_width).any() or np.count_nonzero(steps > 0) < 2):
             continue
         tip_cross = np.asarray(tip_positions)[:, side]
-        longitudinal = float(np.polyfit(times, positions[:, side], 1)[0])
-        lateral = float(np.polyfit(times, tip_cross, 1)[0])
-        rate = np.hypot(longitudinal,lateral)*km_pixel*60
-        if longitudinal*sign <= 0 or abs(lateral) > .65*abs(longitudinal) or not 12 <= rate <= 95:
+        longitudinal_fit = np.polyfit(times, positions[:, side], 1)
+        lateral_fit = np.polyfit(times, tip_cross, 1)
+        longitudinal, lateral = longitudinal_fit[0], lateral_fit[0]
+        along_error = abs(positions[:, side] - np.polyval(longitudinal_fit, times))
+        lateral_error = abs(tip_cross - np.polyval(lateral_fit, times))
+        rate = np.hypot(longitudinal, lateral)*km_pixel*60
+        if (longitudinal*sign <= 0 or abs(lateral) > .65*abs(longitudinal) or not 12 <= rate <= 95
+                or along_error.max() > bin_width or lateral_error.max()*km_pixel > 6
+                or sum(steps[-2:]) < bin_width):
             continue
         tip = center + positions[-1, side]*axis + tip_cross[-1]*across
         candidates.append((advance[side], longitudinal*axis+lateral*across, tip))
@@ -366,17 +371,38 @@ def leading_edge_motion(top, left, mask, history, km_pixel):
         return vector, tip
 
 
-def representative_motion(tracks):
-    motions = np.array([(t["vx"], t["vy"]) for t in tracks])
-    median = np.median(motions, axis=0)
-    return motions[np.argmin(np.linalg.norm(motions-median, axis=1))]
+def verified_motion(top, left, mask, history, km_pixel):
+    """Require mostly agreeing recent and older matches on this exact footprint."""
+    observations = [(lag, motion(mask, top, left, grid, lag, km_pixel))
+                    for lag, grid in sorted(history.items()) if lag]
+    observations = [(lag, vector) for lag, vector in observations
+                    if vector is not None and np.linalg.norm(vector)*km_pixel*60 >= 8]
+    if len(observations) < 3:
+        return None
+    lags = np.array([lag for lag, _ in observations])
+    vectors = np.array([vector for _, vector in observations])
+    # Each candidate is tested against independently matched scans. A fast
+    # peak or a reverse match with insufficient support cannot win on its own.
+    differences = np.linalg.norm(vectors[:, None]-vectors[None, :], axis=2)*km_pixel*60
+    tolerances = 9 + .16*np.linalg.norm(vectors, axis=1)*km_pixel*60
+    agreement = differences <= tolerances[:, None]
+    eligible = (agreement.sum(axis=1) >= max(3, math.ceil(.60*len(vectors))))
+    required_recent = min(2, sum(0 < lag <= 18 for lag in history))
+    eligible &= ((agreement[:, lags <= 18].sum(axis=1) >= required_recent)
+                 & agreement[:, lags <= 12].any(axis=1)
+                 & agreement[:, lags >= 24].any(axis=1))
+    if not eligible.any():
+        return None
+    best = np.argmax(np.where(eligible, agreement.sum(axis=1), -1))
+    return np.median(vectors[agreement[best]], axis=0)
 
 
-def map_tracks(vectors, core_vectors, grouping, km_pixel, history=None):
+def map_tracks(vectors, core_vectors, grouping, km_pixel, history):
     """Show one motion and envelope per system, keeping isolated arrows."""
     labels, systems = grouping
     separate = {"vectors": [], "core_vectors": [], "system_vectors": []}
     members = {}
+    isolated_motion = {}
     for key, tracks in (("vectors", vectors), ("core_vectors", core_vectors)):
         for track in tracks:
             y, x = track["anchor"]
@@ -384,14 +410,23 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel, history=None):
             if identifier in systems:
                 members.setdefault(identifier, []).append((key, track))
             else:
-                separate[key].append({k: v for k, v in track.items() if k not in {"anchor", "whole_system"}})
+                if not identifier:
+                    continue
+                if identifier not in isolated_motion:
+                    yy, xx = np.nonzero(labels == identifier)
+                    isolated = section_mask(np.column_stack((xx, yy)))
+                    isolated_motion[identifier] = verified_motion(*isolated, history, km_pixel)
+                velocity = isolated_motion[identifier]
+                if velocity is None:
+                    continue
+                entry = {k: v for k, v in track.items() if k != "anchor"}
+                entry.update(vx=float(velocity[0]), vy=float(velocity[1]),
+                             speed=round(float(np.linalg.norm(velocity))*km_pixel*60, 1))
+                separate[key].append(entry)
     for identifier, group in members.items():
         top, left, mask, kind, cells = systems[identifier]
-        system_fit = [t for key, t in group if key == "vectors" and t["whole_system"]]
-        candidates = system_fit or [t for key, t in group if key == "vectors"] or [t for _, t in group]
-        parent_motion = representative_motion(candidates)
         sections = list(outline_sections(top, left, mask, km_pixel))
-        front = leading_edge_motion(top, left, mask, history, km_pixel) if history and kind == "线状回波系统" else None
+        front = leading_edge_motion(top, left, mask, history, km_pixel) if kind == "线状回波系统" else None
         front_section = min(range(len(sections)), key=lambda i: np.linalg.norm(
             sections[i][3].mean(axis=0)-front[1])) if front else None
         for index, (top, left, section, outline) in enumerate(sections):
@@ -401,15 +436,12 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel, history=None):
                 y, x = track["anchor"]
                 if 0 <= y-top < height and 0 <= x-left < width and section[y-top, x-left]:
                     near.append((key, track))
-            local_fit = [t for key, t in near if key == "vectors" and not t["whole_system"]]
             if index == front_section:
                 velocity = front[0]
-            elif len(sections) == 1:
-                velocity = parent_motion
-            elif local_fit:
-                velocity = representative_motion(local_fit)
             else:
-                # This section can still be outlined, but has no local motion fit.
+                velocity = verified_motion(top, left, section, history, km_pixel)
+            if velocity is None:
+                # An outline is still useful when scan matching cannot resolve motion.
                 velocity = np.zeros(2)
             x, y = outline.mean(axis=0)
             separate["system_vectors"].append({
@@ -577,7 +609,6 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
                  if kind == "线状回波系统" and cells > 1 for tile in band_tiles(top, left, mask))
     for top, left, mask, kind in chain(echo_objects(grids[-1]), joined, segmented):
         single_echo = kind == "整片回波"
-        whole_system = kind in {"线状回波系统", "多单体回波"}
         area = mask.sum() * km_pixel**2
         if area < 12:
             continue
@@ -635,7 +666,7 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
                 "vx": round(float(velocity[0]), 4), "vy": round(float(velocity[1]), 4),
                 "type": kind, "speed": round(speed*km_pixel*60, 1),
                 "footprint": [left, top, mask.shape[1], mask.shape[0]],
-                "anchor": (top+seed_y, left+seed_x), "whole_system": whole_system})
+                "anchor": (top+seed_y, left+seed_x)})
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
         times = sample_times[sample_times <= horizon]
