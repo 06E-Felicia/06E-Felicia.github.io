@@ -7,11 +7,27 @@
     <meta name="description" content="深圳市未来一周天气预报，由深圳市气象台数据自动更新。">
     <link rel="stylesheet" href="assets/styles/style.css?v=4.1.3">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
-  <link rel="stylesheet" href="assets/styles/navigation.css?v=20261208">
-  <script defer src="assets/scripts/navigation.js?v=20261208.2"></script>
+    <link rel="stylesheet" href="assets/styles/navigation.css?v=20261208">
+    <script defer src="assets/scripts/navigation.js?v=20261208.3"></script>
 </head>
 <body class="page-body">
-    <nav class="nav-bar" data-site-nav aria-label="网站导航"><a class="nav-item" href="index.html">今日天气</a></nav>
+    <nav class="nav-bar" aria-label="网站导航">
+        <div class="nav-logo-wrapper">
+            <a class="nav-logo" href="index.html" aria-label="返回首页"><img src="assets/images/profile_photo.jpg" alt="深中气象"></a>
+        </div>
+        <div class="nav-menus">
+            <ul class="nav-group">
+                <li><a href="index.html" class="nav-item">今日天气</a></li>
+                <li><a href="forecast.html" class="nav-item active" aria-current="page">一周预报</a></li>
+                <li><a href="nowcast.html" class="nav-item">雷达预警</a></li>
+                <li class="dropdown"><button type="button" class="nav-item">StormSim</button><div class="dropdown-menu"><a href="simulator.html">StormSim 2.5 Astra</a><a href="simulator-sol.html">StormSim 2.5 Sol</a></div></li>
+            </ul>
+            <ul class="nav-group">
+                <li class="dropdown" data-more-site-links><button type="button" class="nav-item">网站导航</button><div class="dropdown-menu"><a href="index.html">返回首页</a></div></li>
+                <li><a href="https://weather.sz.gov.cn/" class="nav-item" target="_blank" rel="noopener">深圳气象台</a></li>
+            </ul>
+        </div>
+    </nav>
 
     <main class="page-content">
         <section class="page-heading">

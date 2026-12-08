@@ -49,6 +49,27 @@ function renderSiteNavigation() {
     nav.append(menus);
 }
 
+function populateAdditionalLinks() {
+    const routes = [
+        ["今日天气", "index.html"], ["一周预报", "forecast.html"], ["雷达预警", "nowcast.html"],
+        ["官方预警", "warnings.html"], ["Flightdat 航班精选", "Flightdat.html"],
+        ["Feimadat", "Feimadat.html"], ["日本铁道pass地图", "JPRail.html"],
+        ["放假模拟器", "Vacation.html"], ["StormSim Astra", "simulator.html"],
+        ["StormSim Sol", "simulator-sol.html"], ["深中气象智能体", "agent.html"]
+    ];
+    for (const group of document.querySelectorAll("[data-more-site-links]")) {
+        const available = new Set([...group.closest("nav").querySelectorAll("a")].filter(a => !group.contains(a))
+            .map(a => a.getAttribute("href")));
+        const menu = group.querySelector("div");
+        menu.replaceChildren(...routes.filter(([,href]) => !available.has(href)).map(([label,href]) => {
+            const link = document.createElement("a");
+            link.href = href;
+            link.textContent = label;
+            return link;
+        }));
+    }
+}
+
 function initDropdownMenus() {
     const items = [...document.querySelectorAll('.nav-bar .dropdown')];
     function closeMenus(except = null) {
@@ -98,5 +119,6 @@ function initDropdownMenus() {
 }
 
 renderSiteNavigation();
+populateAdditionalLinks();
 initDropdownMenus();
 

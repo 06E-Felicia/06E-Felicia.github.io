@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
 from . import south_china_radar as south
+from .radar_overlay import layout
 
 import numpy as np
 from PIL import Image
@@ -258,31 +259,111 @@ def oriented_box(top, left, mask, pad=2):
 
 
 def outline_sections(top, left, mask, km_pixel, depth=0):
-    """Fit separate rectangles to bends or broad, sparsely filled envelopes."""
+    """Keep the displayed envelopes local, including dense continuous bands."""
     area, outline = oriented_box(top, left, mask)
-    y, x = np.nonzero(mask)
-    points = np.column_stack((x+left, y+top))
     axes = outline[1:3]-outline[:2]
     sides = np.linalg.norm(axes, axis=1)
-    if depth >= 2 or max(sides)*km_pixel < 95 or len(points) > .58*area:
+    span = max(sides)*km_pixel
+    oversized = span > 120 or area*km_pixel**2 > 7200
+    y, x = np.nonzero(mask)
+    points = np.column_stack((x+left, y+top))
+    if depth >= 5 or (not oversized and (span < 85 or len(points) > .58*area)):
         yield top, left, mask, outline
         return
     best = None
+    minimum = max(math.ceil(12/km_pixel**2), math.ceil(.20*len(points))) if not oversized else math.ceil(12/km_pixel**2)
     for axis in axes/sides[:, None]:
         projected = points @ axis
-        for cut in np.quantile(projected, [1/3, .5, 2/3]):
+        cuts = np.quantile(projected, [.30, .40, .50, .60, .70])
+        if oversized:
+            cuts = np.r_[cuts, projected.min()+np.ptp(projected)*np.array([.25,.4,.5,.6,.75])]
+        for cut in np.unique(cuts):
             first = projected <= cut
-            if min(first.sum(), (~first).sum()) < .22*len(points):
+            if min(first.sum(), (~first).sum()) < minimum:
                 continue
             pieces = [section_mask(points[side]) for side in (first, ~first)]
-            combined = sum(oriented_box(*piece)[0] for piece in pieces)
-            if combined < .80*area and (best is None or combined < best[0]):
-                best = combined, pieces
+            boxes = [oriented_box(*piece) for piece in pieces]
+            combined = sum(piece_area for piece_area, _ in boxes)
+            if not oversized and combined >= .80*area:
+                continue
+            child_span = max(np.linalg.norm(np.roll(box, -1, axis=0)-box, axis=1).max() for _, box in boxes)*km_pixel
+            child_area = max(piece_area for piece_area, _ in boxes)*km_pixel**2
+            overflow = max(child_span/120, child_area/7200)
+            across_cut = np.mean(abs(projected-cut) <= 2/km_pixel)
+            score = combined/area + .8*across_cut + 2*max(0., overflow-1) if oversized else combined/area
+            if best is None or score < best[0]:
+                best = score, pieces
     if best is None:
         yield top, left, mask, outline
     else:
         for piece in best[1]:
             yield from outline_sections(*piece, km_pixel, depth+1)
+
+
+def leading_edge_motion(top, left, mask, history, km_pixel):
+    """Identify sustained expansion at a rainband end, separately from cell advection."""
+    y, x = np.nonzero(mask)
+    points = np.column_stack((x+left, y+top))
+    center = points.mean(axis=0)
+    _, spread, axes = np.linalg.svd(points-center, full_matrices=False)
+    axis, across = axes
+    along, cross = ((points-center) @ axes.T).T
+    if np.ptp(along)*km_pixel < 65 or spread[0] < 2.8*max(spread[1], 1):
+        return None
+    radius = max(abs(along)) + 46/km_pixel
+    x1, y1 = np.maximum(0, np.floor(center-radius).astype(int))
+    x2, y2 = np.minimum(history[0].shape[::-1], np.ceil(center+radius).astype(int)+1)
+    lags = sorted((lag for lag in history if lag <= 24), reverse=True)
+    if len(lags) < 4 or lags[0] < 18:
+        return None
+    ends = []
+    tip_positions = []
+    # Measure occupied bins within a corridor around the latest band.
+    lateral_limit = np.quantile(abs(cross), .93) + 6/km_pixel
+    bin_width = 3/km_pixel
+    minimum = max(2, math.ceil(4/km_pixel**2))
+    for lag in lags:
+        local = history[lag][y1:y2, x1:x2]
+        yy, xx = np.nonzero(local)
+        pixels = np.column_stack((xx+x1, yy+y1))
+        u, v = ((pixels-center) @ axes.T).T
+        in_corridor = (abs(v) <= lateral_limit) & (u >= along.min()-36/km_pixel) & (u <= along.max()+36/km_pixel)
+        if not in_corridor.any():
+            return None
+        u, v = u[in_corridor], v[in_corridor]
+        bins = np.floor(u/bin_width).astype(int)
+        occupied, counts = np.unique(bins, return_counts=True)
+        occupied = occupied[counts >= minimum]
+        if not len(occupied):
+            return None
+        runs = np.split(occupied, np.flatnonzero(np.diff(occupied)>2)+1)
+        run = max(runs, key=lambda part: np.count_nonzero((part*bin_width >= along.min()) & (part*bin_width <= along.max())))
+        if len(run)*3 < 36:
+            return None
+        near, far = run[0]*bin_width, (run[-1]+1)*bin_width
+        ends.append([near, far])
+        tip_positions.append([np.median(v[(u >= near) & (u < near+2*bin_width)]),
+                              np.median(v[(u >= far-2*bin_width) & (u < far)])])
+    times = -np.asarray(lags)
+    positions = np.asarray(ends)
+    advance = (positions[-1]-positions[0])*[-1, 1]
+    candidates = []
+    for side, sign in enumerate((-1, 1)):
+        steps = np.diff(positions[:, side])*sign
+        if (advance[side]*km_pixel < 8 or advance[side] + advance[1-side] < .38*advance[side]
+                or (steps < -bin_width).any() or np.count_nonzero(steps > 0) < 2):
+            continue
+        tip_cross = np.asarray(tip_positions)[:, side]
+        longitudinal = float(np.polyfit(times, positions[:, side], 1)[0])
+        lateral = float(np.polyfit(times, tip_cross, 1)[0])
+        rate = np.hypot(longitudinal,lateral)*km_pixel*60
+        if longitudinal*sign <= 0 or abs(lateral) > .65*abs(longitudinal) or not 12 <= rate <= 95:
+            continue
+        tip = center + positions[-1, side]*axis + tip_cross[-1]*across
+        candidates.append((advance[side], longitudinal*axis+lateral*across, tip))
+    if candidates:
+        _, vector, tip = max(candidates, key=lambda item: item[0])
+        return vector, tip
 
 
 def representative_motion(tracks):
@@ -291,7 +372,7 @@ def representative_motion(tracks):
     return motions[np.argmin(np.linalg.norm(motions-median, axis=1))]
 
 
-def map_tracks(vectors, core_vectors, grouping, km_pixel):
+def map_tracks(vectors, core_vectors, grouping, km_pixel, history=None):
     """Show one motion and envelope per system, keeping isolated arrows."""
     labels, systems = grouping
     separate = {"vectors": [], "core_vectors": [], "system_vectors": []}
@@ -310,7 +391,10 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel):
         candidates = system_fit or [t for key, t in group if key == "vectors"] or [t for _, t in group]
         parent_motion = representative_motion(candidates)
         sections = list(outline_sections(top, left, mask, km_pixel))
-        for top, left, section, outline in sections:
+        front = leading_edge_motion(top, left, mask, history, km_pixel) if history and kind == "线状回波系统" else None
+        front_section = min(range(len(sections)), key=lambda i: np.linalg.norm(
+            sections[i][3].mean(axis=0)-front[1])) if front else None
+        for index, (top, left, section, outline) in enumerate(sections):
             height, width = section.shape
             near = []
             for key, track in group:
@@ -318,13 +402,22 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel):
                 if 0 <= y-top < height and 0 <= x-left < width and section[y-top, x-left]:
                     near.append((key, track))
             local_fit = [t for key, t in near if key == "vectors" and not t["whole_system"]]
-            velocity = representative_motion(local_fit) if len(sections) > 1 and len(local_fit) >= 2 else parent_motion
+            if index == front_section:
+                velocity = front[0]
+            elif len(sections) == 1:
+                velocity = parent_motion
+            elif local_fit:
+                velocity = representative_motion(local_fit)
+            else:
+                # This section can still be outlined, but has no local motion fit.
+                velocity = np.zeros(2)
             x, y = outline.mean(axis=0)
             separate["system_vectors"].append({
                 "x": round(float(x), 2), "y": round(float(y), 2),
                 "vx": float(velocity[0]), "vy": float(velocity[1]),
                 "speed": round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
                 "type": kind, "cells": cells,
+                "forward_propagation": index == front_section,
                 "box": [left, top, width, height],
                 "outline": outline.round(2).tolist(),
                 "strong": any(key == "core_vectors" for key, _ in near),
@@ -635,7 +728,8 @@ def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, o
     red_arrivals, _, red_wet = predict(red_grids, minutes, points, districts, km_pixel, age, red_details)
     # Display cuts must not introduce new forecast tracks or widen warnings.
     display_groups = echo_systems(grids[-1], km_pixel)
-    mapped = map_tracks(details.get("vectors", []), red_details.get("vectors", []), display_groups, km_pixel)
+    mapped = map_tracks(details.get("vectors", []), red_details.get("vectors", []), display_groups,
+                        km_pixel, dict(zip([*minutes, 0], grids)))
     for layer in mapped.values():
         for track in layer:
             track["x"] += origin[0]
@@ -660,9 +754,10 @@ def analyze_scans(now, at, minutes, images, image_url):
     grids, red_grids = zip(*(south.decode_layers(img, core_colors=south.RED_PALETTE) for img in images))
     age = (now-at).total_seconds()/60
     details, arrivals = analyze_grids(grids, red_grids, minutes, points, districts, south.KM_PIXEL, age, south.CROP[:2])
-    return {**details, "product": "ASCN", "image": image_url, "observed_at": at.astimezone(HKT).isoformat(),
+    view = south.display_view()
+    return {**details, "annotations": layout(details, view), "product": "ASCN", "image": image_url, "observed_at": at.astimezone(HKT).isoformat(),
             "source_url": south.INDEX, "image_size": [south.IMAGE_WIDTH, south.IMAGE_HEIGHT],
-            "image_view": south.display_view(),
+            "image_view": view,
             "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat()}, arrivals
 
 

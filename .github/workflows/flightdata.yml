@@ -68,13 +68,12 @@ jobs:
           python development/tests/test_flightdata_schedule.py -v
           python development/tests/test_flightdata_access.py -v
 
-      - name: 抓取七机场航班快照
+      - name: 使用官网浏览器分页抓取七机场航班快照
         if: steps.freshness.outputs.run == 'true'
         id: scrape
         continue-on-error: true
         env:
           PLAYWRIGHT_CHANNEL: chrome
-          FR24_DOCUMENT_TRANSPORT: '1'
           FLIGHTDATA_CHECKED_AT: ${{ steps.freshness.outputs.checked_at }}
           # Optional private browser state; never passed to test/artifact steps.
           FR24_STORAGE_STATE_B64: ${{ secrets.FR24_STORAGE_STATE_B64 }}

@@ -129,8 +129,21 @@ const RadarMaps = (() => {
         marker.append(svg("path",{d:"M0 0 L6 3 L0 6 Z",fill:"#000"}));
         defs.append(marker);
         overlay.append(defs);
-        const tracks=[...(radar.vectors || []),...(radar.core_vectors || []),...(radar.system_vectors || [])];
+        const tracks=[...(radar.system_vectors || []),...(radar.vectors || []),...(radar.core_vectors || [])];
         const arrows=[];
+        const prepared = Array.isArray(radar.annotations);
+        const renderArrow = (coords, speed, label, connector) => {
+            if (connector) {
+                const [x1,y1,x2,y2]=connector;
+                overlay.append(svg("line",{x1,y1,x2,y2,stroke:"#444","stroke-width":.7,class:"radar-connector"}));
+            }
+            const line=svg("line",{...coords,stroke:"#000","stroke-width":1.8,"marker-end":"url(#radar-arrow-head)"});
+            if (speed) {
+                const title=svg("title",{});title.textContent=speed;line.append(title);
+            }
+            if (label) overlay.append(label);
+            overlay.append(line);
+        };
         for (const track of tracks) {
             if (track.outline) {
                 overlay.append(svg("polygon",{points:track.outline.map(point=>point.join(",")).join(" "),
@@ -139,6 +152,7 @@ const RadarMaps = (() => {
                 const [x,y,w,h]=track.box;
                 overlay.append(svg("rect",{x:x-3,y:y-3,width:w+6,height:h+6,rx:3,fill:"none",stroke:"#000","stroke-width":1.7,"stroke-dasharray":"6 3"}));
             }
+            if (prepared) continue;
             const coords=arrowCoordinates(track,radar.arrow_minutes);
             if (!coords) continue;
             const {x1,y1,x2,y2}=coords;
@@ -155,19 +169,25 @@ const RadarMaps = (() => {
             const placed=fitArrow(coords,box,view);
             if (placed) arrows.push({...placed,speed:track.speed});
         }
-        const obstacles=arrows.map(arrow=>arrow.box);
-        const lines=[];
-        for (const {coords,speed} of arrows) {
-            const line=svg("line",{...coords,stroke:"#000","stroke-width":1.8,"marker-end":"url(#radar-arrow-head)"});
-            if (Number.isFinite(speed)) {
-                const text=speed+" km/h";
-                const label=placeSpeedLabel(coords,text,view,obstacles);
-                if (label) overlay.append(label);
-                const title=svg("title",{});title.textContent=text;line.append(title);
+        if (prepared) {
+            for (const {arrow:[x1,y1,x2,y2], label:[x,y], speed, connector} of radar.annotations) {
+                const label=svg("text",{
+                    class:"radar-speed",x,y,fill:"#000",stroke:"#fff","stroke-width":2,"paint-order":"stroke",
+                    "font-size":8,"font-family":"monospace","text-anchor":"middle","dominant-baseline":"central",
+                    textLength:speed.length*4.8,lengthAdjust:"spacingAndGlyphs"
+                });
+                label.textContent=speed;
+                renderArrow({x1,y1,x2,y2},speed,label,connector);
             }
-            lines.push(line);
+        } else {
+            const obstacles=[];
+            for (const {coords,speed,box} of arrows) {
+                if (obstacles.some(other=>intersects(box,other))) continue;
+                obstacles.push(box);
+                const text=Number.isFinite(speed) ? speed+" km/h" : "";
+                renderArrow(coords,text,text ? placeSpeedLabel(coords,text,view,obstacles) : null);
+            }
         }
-        overlay.append(...lines);
         if(radar.bounds) for(const [lon,lat,name] of [[114.06,22.55,"深圳"],[114.17,22.30,"香港"]]){
             const [west,south,east,north]=radar.bounds;
             const x=(lon-west)/(east-west)*width,y=(north-lat)/(north-south)*height;
@@ -266,7 +286,7 @@ const RadarMaps = (() => {
         data=isArchivePage() && snapshot?.last_analysis ? snapshot.last_analysis : snapshot;
         if(!el("scan")){
             el("radar-maps").innerHTML=`<div class="maps">
-            <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><svg id="radar-raster" role="img" aria-label="华南降水雷达拼图" hidden><image id="scan"/></svg><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br><span id="scan-view-note"></span><br>黑色箭头表示预计 1 小时的移动方向和距离，贴边时整支箭头移入图内。虚线框表示成组回波范围。</figcaption></figure>
+            <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><svg id="radar-raster" role="img" aria-label="华南降水雷达拼图" hidden><image id="scan"/></svg><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br><span id="scan-view-note"></span><br>黑色箭头表示预计 1 小时的移动方向和距离，移位后的箭头通过细线连接原回波。虚线框表示成组回波范围。</figcaption></figure>
             <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p>红波优先显示。虚线表示回波预计移入，分钟数${isArchivePage() ? "从上次分析时刻起算" : "从当前时刻起算"}。</p><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
         </div>`;
     el("scan").onerror=()=>{

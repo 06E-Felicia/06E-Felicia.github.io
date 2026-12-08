@@ -834,17 +834,19 @@ def fetch_next_document(page, board, airport, cfg, debug, previous):
     """
     next_page = str((previous["props"].get("meta") or {}).get("nextPage") or "")
     expected_path = f"/data/airports/{airport['iata'].lower()}/{board}"
-    links = previous.get("_pagination_links")
-    if links is None:
+    def observed_link(links):
+        for href in links:
+            parsed = urlsplit(urljoin(page.url, href))
+            if (parsed.scheme == "https" and parsed.hostname == "www.flightradar24.com"
+                    and parsed.path.rstrip("/") == expected_path
+                    and parse_qs(parsed.query).get("page") == [next_page]):
+                return parsed.geturl()
+        return None
+
+    target = observed_link(previous.get("_pagination_links") or ())
+    if not target:
         links = page.locator("a[href]").evaluate_all("es => es.map(e => e.getAttribute('href'))")
-    target = None
-    for href in links:
-        parsed = urlsplit(urljoin(page.url, href))
-        if (parsed.scheme == "https" and parsed.hostname == "www.flightradar24.com"
-                and parsed.path.rstrip("/") == expected_path
-                and parse_qs(parsed.query).get("page") == [next_page]):
-            target = parsed.geturl()
-            break
+        target = observed_link(links)
     if not target:
         raise RuntimeError(f"服务器响应没有第 {next_page} 页的官网链接，停止猜测 URL")
     page.wait_for_timeout(max(0, min(15000, int(cfg.get("pagination_delay_ms", 2500)))))

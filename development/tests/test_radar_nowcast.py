@@ -244,6 +244,61 @@ class RadarTests(unittest.TestCase):
         self.assertGreater(len(sections), 1)
         self.assertEqual(sum(mask.sum() for _, _, mask, _ in sections), grid.sum())
 
+    def test_dense_rainband_sections_cover_the_echo_without_oversized_boxes(self):
+        grid = np.zeros((240, 240), dtype=bool)
+        for x in range(5, 220):
+            grid[x//2:x//2+22, x] = True
+        sections = list(radar.outline_sections(*radar.section_mask(np.argwhere(grid)[:, ::-1]), 1.36))
+        self.assertEqual(sum(mask.sum() for _, _, mask, _ in sections), grid.sum())
+        self.assertGreater(len(sections), 2)
+        for _, _, _, outline in sections:
+            lengths = np.linalg.norm(np.roll(outline, -1, axis=0)-outline, axis=1)
+            self.assertLessEqual(lengths.max()*1.36, 120)
+
+    def test_training_front_is_distinguished_from_rigid_translation(self):
+        def scans(training):
+            history = {}
+            for lag in (24, 18, 12, 6, 0):
+                grid = np.zeros((130, 180), dtype=bool)
+                rear = 38 if training else 38-lag
+                grid[54:62, rear:134-lag] = True
+                history[lag] = grid
+            return history
+
+        advancing = scans(True)
+        section = radar.section_mask(np.argwhere(advancing[0])[:, ::-1])
+        vector, tip = radar.leading_edge_motion(*section, advancing, 1)
+        self.assertGreater(vector[0], .8)
+        self.assertLess(abs(vector[1]), .12)
+        self.assertGreater(tip[0], 125)
+        self.assertIsNone(radar.leading_edge_motion(*section, scans(False), 1))
+
+    def test_corner_annotations_keep_speed_next_to_unobstructed_one_hour_arrows(self):
+        from auto_update.utils import radar_overlay
+
+        scan = {"arrow_minutes":60, "system_vectors":[
+            {"outline":[[90,18],[118,18],[118,49],[90,49]], "arrow":[106,15,125,-12],
+             "speed":44, "forward_propagation":True},
+            {"outline":[[57,32],[87,32],[87,60],[57,60]], "arrow":[76,28,95,1], "speed":39},
+            {"outline":[[66,34],[90,34],[90,59],[66,59]], "arrow":[76,28,95,1], "speed":38},
+        ]}
+        annotations = radar_overlay.layout(scan, (0,0,120,120))
+        self.assertGreaterEqual(len(annotations), 2)
+        self.assertEqual(annotations[0]["speed"], "44 km/h")
+        self.assertIsNotNone(annotations[0]["connector"])
+        occupied = []
+        for annotation in annotations:
+            x1,y1,x2,y2 = annotation["arrow"]
+            self.assertAlmostEqual(x2-x1, 19)
+            self.assertAlmostEqual(y2-y1, -27)
+            occupied.append(radar_overlay.bounds([(x1,y1),(x2,y2)], 5))
+            x,y = annotation["label"]
+            half = len(annotation["speed"])*2.4+2
+            occupied.append((x-half,y-7,x+half,y+7))
+        for index, box in enumerate(occupied):
+            self.assertTrue(radar_overlay.contains((2,2,118,118), box))
+            self.assertFalse(any(radar_overlay.overlaps(box, other) for other in occupied[:index]))
+
     def test_png_weather_arrows_and_speed_labels_stay_inside_crop(self):
         from PIL import Image, ImageChops
         from development.scripts.local_radar_nowcast import draw_radar

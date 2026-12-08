@@ -1,0 +1,39 @@
+.site-links {
+    position: relative;
+    align-self: center;
+    color: var(--site-links-ink, #526279);
+    font-size: 12px;
+    white-space: nowrap;
+}
+.site-links summary {
+    padding: 7px 10px;
+    border: 1px solid var(--site-links-line, currentColor);
+    border-radius: 9px;
+    cursor: pointer;
+}
+.site-links summary:focus-visible {outline: 2px solid currentColor; outline-offset: 2px}
+.site-links[open] > div {
+    position: absolute;
+    z-index: 1000;
+    top: calc(100% + 4px);
+    right: 0;
+    display: grid;
+    gap: 3px;
+    min-width: 160px;
+    max-height: min(55vh, 380px);
+    overflow: auto;
+    padding: 5px;
+    border: 1px solid var(--site-links-line, currentColor);
+    border-radius: 9px;
+    background: var(--site-links-bg, #fff);
+}
+.site-links > div > a {display: block; padding: 5px 8px; color: inherit; text-decoration: none}
+.site-links > div > a:hover {text-decoration: underline}
+.site-nav .site-links {--site-links-line: var(--line)}
+.lab-nav .site-links {--site-links-ink: #ded7e9; --site-links-bg: #3b2e44; --site-links-line: #a98ab1}
+.masthead .site-links {--site-links-ink: var(--ink); --site-links-bg: var(--paper); --site-links-line: #9aaba0}
+@media (max-width: 620px) {
+    .site-nav .site-links {margin-left: auto}
+    .lab-nav .site-links {margin-left: auto}
+    .masthead .site-links summary {padding: 4px}
+}

@@ -58,91 +58,39 @@ def dashed_outline(draw, points, color, width, dash=9, gap=5):
         offset = (offset+length) % (dash+gap)
 
 
-def overlaps(box, other):
-    return box[0]<other[2] and box[2]>other[0] and box[1]<other[3] and box[3]>other[1]
-
-
-def contains(bounds, box):
-    return (bounds[0] <= box[0] and bounds[1] <= box[1]
-            and box[2] <= bounds[2] and box[3] <= bounds[3])
-
-
-def fit_arrow(coords, box, view):
-    if box[2]-box[0] > view[2]-view[0] or box[3]-box[1] > view[3]-view[1]:
-        return None
-    dx = min(max(0, view[0]-box[0]), view[2]-box[2])
-    dy = min(max(0, view[1]-box[1]), view[3]-box[3])
-    x1, y1, x2, y2 = coords
-    return (x1+dx, y1+dy, x2+dx, y2+dy), (box[0]+dx, box[1]+dy, box[2]+dx, box[3]+dy)
-
-
 def draw_radar(image, snapshot, side):
     left, top, width, height = snapshot["image_view"]
     sx, sy = side/width, side/height
+
     def project(x, y):
         return (x-left)*sx, (y-top)*sy
+
     pane = image.crop((left, top, left+width, top+height)).convert("RGB").resize((side, side), Image.Resampling.BILINEAR)
     draw = ImageDraw.Draw(pane)
-    crop = (0, 0, side, side)
-    view = (2, 2, side-2, side-2)
-    arrow_scale = radar.ARROW_MINUTES / snapshot.get("arrow_minutes", 30)
-    arrows = []
-    for layer in ("vectors", "core_vectors", "system_vectors"):
-        for track in snapshot.get(layer, []):
-            outline = track.get("outline")
-            if outline:
-                dashed_outline(draw, [project(*p) for p in outline], "black", 3)
-            if track.get("arrow") is None:
-                continue
-            x1, y1 = project(*track["arrow"][:2])
-            x2, y2 = project(*track["arrow"][2:])
-            x2, y2 = x1+(x2-x1)*arrow_scale, y1+(y2-y1)*arrow_scale
-            arrow_box = (min(x1,x2)-8, min(y1,y2)-8, max(x1,x2)+8, max(y1,y2)+8)
-            footprint = outline
-            if not footprint and track.get("footprint"):
-                x, y, w, h = track["footprint"]
-                footprint = [(x, y), (x+w, y+h)]
-            echo_box = arrow_box
-            if footprint:
-                px, py = zip(*(project(*point) for point in footprint))
-                echo_box = (min(px), min(py), max(px), max(py))
-            if (x1, y1) != (x2, y2) and overlaps(echo_box, crop):
-                placed = fit_arrow((x1, y1, x2, y2), arrow_box, view)
-                if placed:
-                    arrows.append((*placed, track["speed"]))
-    obstacles = [box for _, box, _ in arrows]
-    typeface = font(15, mono=True)
-    for (x1,y1,x2,y2), (west,north,east,south), speed in arrows:
-        text = f"{speed:g} km/h"
-        text_left, text_top, text_right, text_bottom = draw.textbbox(
-            (0, 0), text, font=typeface, anchor="mm", stroke_width=2)
-        w, h = text_right-text_left, text_bottom-text_top
-        x, y = (x1+x2)/2, (y1+y2)/2
-        places = [(east+3+w/2,y,0,h,1,0,x2-x1), (west-3-w/2,y,0,h,-1,0,x1-x2),
-                  (x,south+3+h/2,w/2,0,0,1,y2-y1), (x,north-3-h/2,w/2,0,0,-1,y1-y2)]
-        places.sort(key=lambda place: -place[-1])
-        offsets = [(distance, shift) for distance in (0, 26, 52) for shift in (0,-1,1,-2,2)]
-        for distance, shift in offsets:
-            for px,py,dx,dy,nx,ny,_ in places:
-                cx = min(view[2]-text_right, max(view[0]-text_left, px+shift*dx+distance*nx))
-                cy = min(view[3]-text_bottom, max(view[1]-text_top, py+shift*dy+distance*ny))
-                box = draw.textbbox((cx,cy), text, font=typeface, anchor="mm", stroke_width=2)
-                if contains(view, box) and not any(overlaps(box, other) for other in obstacles):
-                    draw.text((cx,cy), text, "black", font=typeface, anchor="mm", stroke_width=2, stroke_fill="white")
-                    obstacles.append(box)
-                    break
-            else:
-                continue
-            break
-    for (x1,y1,x2,y2), _, _ in arrows:
+    for track in snapshot.get("system_vectors", ()):
+        if track.get("outline"):
+            dashed_outline(draw, [project(*point) for point in track["outline"]], "black", 3)
+    annotations = snapshot.get("annotations")
+    if annotations is None:
+        annotations = radar.layout(snapshot, snapshot["image_view"])
+    typeface = font(max(1, round(8*sx)), mono=True)
+    for annotation in annotations:
+        if annotation["connector"]:
+            x1, y1, x2, y2 = annotation["connector"]
+            draw.line((*project(x1,y1), *project(x2,y2)), fill="#444", width=1)
+        x1, y1, x2, y2 = annotation["arrow"]
+        x1, y1 = project(x1,y1)
+        x2, y2 = project(x2,y2)
         length = math.hypot(x2-x1,y2-y1)
-        if not length:
-            continue
         dx,dy = (x2-x1)/length, (y2-y1)/length
-        head = min(length, 11)
+        head = min(length, 5.5*sx)
         base = (x2-head*dx,y2-head*dy)
-        draw.line((x1,y1,*base), fill="black", width=3)
-        draw.polygon([(x2,y2), (base[0]-5*dy,base[1]+5*dx), (base[0]+5*dy,base[1]-5*dx)], fill="black")
+        wing = 2.5*sx
+        draw.line((x1,y1,*base), fill="black", width=max(1,round(1.5*sx)))
+        draw.polygon([(x2,y2), (base[0]-wing*dy,base[1]+wing*dx),
+                      (base[0]+wing*dy,base[1]-wing*dx)], fill="black")
+        draw.text(project(*annotation["label"]), annotation["speed"], "black", font=typeface,
+                  anchor="mm", stroke_width=max(1,round(sx)), stroke_fill="white")
     return pane
 
 
@@ -207,7 +155,7 @@ def render(image, snapshot, arrivals, output=None, *, title="深圳雷达预警"
         draw.text((x, 102), heading, "#f3f7fb", font=font(19))
     board.paste(draw_radar(image, snapshot, side), (margin, 136))
     board.paste(draw_districts(snapshot, arrivals, side), (right, 136))
-    draw.text((margin, 727), "虚线框圈出成组回波。箭头表示预计 1 小时位移，贴边时平移至图内。", "#bacfdf", font=font(13))
+    draw.text((margin, 727), "虚线框圈出成组回波。箭头表示预计 1 小时位移，细线连接移位后的箭头与原回波。", "#bacfdf", font=font(13))
     draw.text((margin, 750), "图中反映高空雷达回波，官方预警以气象部门发布为准。", "#bacfdf", font=font(13))
     x = right
     for key, label in (("missing","资料不足"), ("clear","暂无预警"), ("yellow","黄波"), ("red","红波")):

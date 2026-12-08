@@ -80,7 +80,8 @@ const { chromium } = require('playwright');
         assert.equal(await page.locator('#radar-raster').getAttribute('viewBox'), '579 171 294 294');
         assert.equal(await page.locator('#scan').getAttribute('width'), '990');
         const arrows = page.locator('#vectors line[marker-end]');
-        assert.equal(await arrows.count(), 8);
+        assert.equal(await arrows.count(), 6);
+        assert.equal(await arrows.filter({hasText:"23.1 km/h"}).count(), 0);
         const vector = speed => arrows.filter({hasText:speed+' km/h'}).evaluate(line =>
             ['x1','x2','y1','y2'].map(key => Number(line.getAttribute(key))));
         const coreArrow = await vector(20.4), groupArrow = await vector(29.4);
@@ -101,7 +102,7 @@ const { chromium } = require('playwright');
         assert.equal(await frame.count(), 1);
         assert.equal(await frame.getAttribute('stroke'), '#000');
         assert.equal(await frame.getAttribute('points'), '692,320 744,298 752,319 700,341');
-        assert.equal(await page.locator('#vectors .radar-speed').count(), 8);
+        assert.equal(await page.locator('#vectors .radar-speed').count(), 6);
         assert.ok(await page.locator('#vectors').evaluate(overlay => {
             const {x, y, width, height} = overlay.viewBox.baseVal;
             return [...overlay.querySelectorAll('.radar-speed, line')].every(node => {
@@ -186,7 +187,8 @@ const { chromium } = require('playwright');
         assert.equal(await page.locator('#scan').getAttribute('x'),'579');
         assert.equal(await page.locator('#scan').getAttribute('width'),'294');
         assert.equal(await impact('南山区').textContent(), '预计 35 分钟后受影响');
-        assert.equal(await arrows.count(), 8);
+        assert.equal(await arrows.count(), 6);
+        assert.equal(await arrows.filter({hasText:"23.1 km/h"}).count(), 0);
         assert.deepEqual(errors, []);
         console.log('PASS: desktop/mobile layout, no visitor controls, old local preference ignored, backend modes, popup queue, lead classification and radar expiry; no page JS errors.');
     } finally { await browser.close(); }

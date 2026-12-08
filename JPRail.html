@@ -13,15 +13,14 @@
 <script defer src="assets/vendor/maplibre/maplibre-gl.js"></script>
 <script defer src="assets/vendor/maplibre-leaflet/leaflet-maplibre-gl.js"></script>
 <script type="module" src="assets/scripts/jprail.js?v=20261206-keep-view"></script>
-  <link rel="stylesheet" href="assets/styles/navigation.css?v=20261208">
-  <script defer src="assets/scripts/navigation.js?v=20261208.2"></script>
+  <link rel="stylesheet" href="assets/styles/site-links.css?v=20261208">
+  <script defer src="assets/scripts/navigation.js?v=20261208.3"></script>
 </head>
 <body>
-<nav class="nav-bar" data-site-nav aria-label="网站导航"><a class="nav-item" href="index.html">今日天气</a></nav>
 <header class="masthead">
   <a class="wordmark" href="JPRail.html" aria-label="JPRail 首页"><span class="rail-symbol" aria-hidden="true">▥</span><span>JP<span class="serif">Rail</span><small>日本鉄道案内</small></span></a>
   <div class="page-title"><span class="eyebrow">JAPAN, BY RAIL</span><h1>每一段旅程，先看清范围。</h1></div>
-  <nav aria-label="日本铁道地图操作"><button id="aboutBtn" type="button">数据与说明</button></nav>
+  <nav aria-label="页面导航"><details class="site-links" data-more-site-links><summary>网站导航</summary><div><a href="index.html">返回首页</a></div></details><a href="index.html">返回主站 ↗</a><button id="aboutBtn" type="button">数据与说明</button></nav>
 </header>
 <main class="workspace">
   <aside class="catalog" aria-label="铁路 Pass 目录">
