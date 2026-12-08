@@ -30,11 +30,13 @@ class NativePaginationTests(unittest.TestCase):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel='chrome', headless=True)
             try:
-                for iata,mode in [(iata,mode) for iata in ['PEK','SZX'] for mode in ['normal','footer-overlay','denied']]:
+                for iata,mode in [(iata,mode) for iata in ['PEK','SZX'] for mode in ['normal','footer-overlay','denied','canonical']]:
                     with self.subTest(iata=iata,mode=mode):
                         context = browser.new_context()
                         requested = []
-                        base=BASE.replace('/pek/',f'/{iata.lower()}/')
+                        original = BASE.replace('/pek/',f'/{iata.lower()}/')
+                        base = (original.replace(f'/{iata.lower()}/', f'/3385/{iata.lower()}-airport/')
+                                if mode == 'canonical' else original)
 
                         def respond(route):
                             request = route.request
@@ -79,7 +81,10 @@ class NativePaginationTests(unittest.TestCase):
                         context.route('**/*', respond)
                         page = context.new_page()
                         cfg = {'max_retries': 1, 'pages_per_board': 3, 'pagination_delay_ms': 0}
-                        pages = collector.fetch_board_pages(page, 'arrivals', {'iata': iata}, cfg, False)
+                        airport = {'iata': iata}
+                        initial = (collector.fetch_board(page, 'arrivals', airport, cfg, False, url=base)
+                                   if mode == 'canonical' else None)
+                        pages = collector.fetch_board_pages(page, 'arrivals', airport, cfg, False, initial_board=initial)
                         if mode=='denied':
                             self.assertEqual(len(pages), 1)
                             self.assertIn('HTTP 403', pages.warning)

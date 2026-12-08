@@ -549,6 +549,7 @@ def _response_board(response, airport):
     data = _validate_board(_decode_island(parser.raw), airport)
     # These are links observed in the server response, not guessed endpoints.
     data["_pagination_links"] = parser.links
+    data["_board_url"] = getattr(response, "url", None)
     return data
 
 
@@ -696,6 +697,19 @@ def fetch_next_board(page, board, airport, cfg, debug, previous):
         return fetch_next_document(page, board, airport, cfg, debug, previous)
 
 
+def pagination_link(board_url, href, airport, board, page_number):
+    """Recognize the short airport route and its observed canonical redirect."""
+    current = urlsplit(board_url)
+    target = urlsplit(urljoin(board_url, href))
+    expected = {f"/data/airports/{airport['iata'].lower()}/{board}"}
+    if (current.scheme == "https" and current.hostname == "www.flightradar24.com"
+            and re.fullmatch(rf"/data/airports/[0-9]+/[a-z0-9-]+/{re.escape(board)}", current.path.rstrip("/"))):
+        expected.add(current.path.rstrip("/"))
+    if (target.scheme == "https" and target.netloc == "www.flightradar24.com"
+            and target.path.rstrip("/") in expected and parse_qs(target.query).get("page") == [page_number]):
+        return target
+
+
 def fetch_next_native(page, board, airport, cfg, debug, previous):
     """Follow the real Later flights link in the current browser session.
 
@@ -705,7 +719,6 @@ def fetch_next_native(page, board, airport, cfg, debug, previous):
     from playwright.sync_api import TimeoutError as BrowserTimeout
     meta = previous["props"].get("meta") or {}
     next_page = str(meta.get("nextPage") or "")
-    expected_path = f"/data/airports/{airport['iata'].lower()}/{board}"
     # Allow the frontend to render the next link after an Inertia response.
     deadline = time.monotonic() + 8
     target = None
@@ -714,10 +727,8 @@ def fetch_next_native(page, board, airport, cfg, debug, previous):
             "es => es.filter(e => e.getClientRects().length).map(e => e.getAttribute('href'))"
         )
         for href in links:
-            parsed = urlsplit(urljoin(page.url, href))
-            if (parsed.scheme == "https" and parsed.hostname == "www.flightradar24.com"
-                    and parsed.path.rstrip("/") == expected_path
-                    and parse_qs(parsed.query).get("page") == [next_page]):
+            parsed = pagination_link(page.url, href, airport, board, next_page)
+            if parsed:
                 target = (href, parsed)
                 break
         if target:
@@ -833,13 +844,12 @@ def fetch_next_document(page, board, airport, cfg, debug, previous):
     A source refusal is reported, never retried via a different identity.
     """
     next_page = str((previous["props"].get("meta") or {}).get("nextPage") or "")
-    expected_path = f"/data/airports/{airport['iata'].lower()}/{board}"
+    board_url = previous.get("_board_url") or page.url
+
     def observed_link(links):
         for href in links:
-            parsed = urlsplit(urljoin(page.url, href))
-            if (parsed.scheme == "https" and parsed.hostname == "www.flightradar24.com"
-                    and parsed.path.rstrip("/") == expected_path
-                    and parse_qs(parsed.query).get("page") == [next_page]):
+            parsed = pagination_link(board_url, href, airport, board, next_page)
+            if parsed:
                 return parsed.geturl()
         return None
 
