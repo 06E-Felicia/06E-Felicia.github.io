@@ -1,21 +1,22 @@
 {
   "cases": 0,
-  "incomplete": 5,
+  "incomplete": 6,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1796690117,
-    "last_scan": 1796690880,
-    "last_wet": [],
+    "issue": 1796698102,
+    "last_scan": 1796697360,
+    "last_wet": [
+      "宝安区"
+    ],
     "districts": [
       "光明区",
       "南山区",
       "坪山区",
       "大鹏新区",
-      "宝安区",
       "盐田区",
       "福田区",
       "罗湖区",
