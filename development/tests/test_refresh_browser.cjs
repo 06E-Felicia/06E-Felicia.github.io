@@ -54,16 +54,17 @@ const origin = 'http://127.0.0.1:14332';
             mode = 'success';
             await page.setViewportSize({ width: 390, height: 844 });
             await page.goto(origin + '/' + filename);
-            const trigger = page.locator('.dropdown > .nav-item');
+            const trigger = page.getByRole('button', {name: 'StormSim', exact: true});
+            const menu = page.locator('.nav-bar .dropdown.is-open .dropdown-menu');
             await trigger.click();
             assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
-            assert.ok(await page.locator('.dropdown-menu').evaluate(menu => {
+            assert.ok(await menu.evaluate(menu => {
                 const rect = menu.getBoundingClientRect();
                 return rect.left >= 0 && rect.right <= innerWidth;
             }), 'weather-page dropdown stays within the mobile viewport');
             if (filename === 'forecast.html') await page.screenshot({ path: '/private/tmp/weather-forecast-mobile.png' });
             await page.keyboard.press('ArrowDown');
-            assert.equal(await page.locator('.dropdown-menu a').first().evaluate(a => a === document.activeElement), true);
+            assert.equal(await menu.locator('a').first().evaluate(a => a === document.activeElement), true);
             await page.keyboard.press('Escape');
             assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
         }

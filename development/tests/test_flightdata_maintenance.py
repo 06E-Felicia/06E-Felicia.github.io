@@ -26,6 +26,9 @@ class MaintenanceTests(unittest.TestCase):
                                 route.fulfill(content_type='text/html',body=html)
                             elif url.path=='/assets/styles/flightdata.css':
                                 route.fulfill(content_type='text/css',body=(ROOT/url.path.lstrip('/')).read_text())
+                            elif url.path in ('/assets/styles/navigation.css','/assets/scripts/navigation.js'):
+                                kind='text/css' if url.path.endswith('.css') else 'text/javascript'
+                                route.fulfill(content_type=kind,body=(ROOT/url.path.lstrip('/')).read_text())
                             elif url.path=='/index.html':
                                 route.fulfill(content_type='text/html',body='<h1>首页</h1>')
                             else:route.abort()

@@ -15,7 +15,8 @@ function renderSiteNavigation() {
     const dropdown = (title, links, alignEnd = false) => {
         const active = links.some(([,href]) => href === current);
         return '<li class="dropdown' + (alignEnd ? ' nav-align-end' : '') + '">' +
-            '<button type="button" class="nav-item' + (active ? ' active' : '') + '">' + title + '</button>' +
+            '<button type="button" aria-label="' + title + '" class="nav-item' +
+            (active ? ' active' : '') + '">' + title + '</button>' +
             '<div class="dropdown-menu">' + links.map(([label, href]) => link(label, href)).join('') + '</div></li>';
     };
 
