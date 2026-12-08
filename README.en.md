@@ -27,9 +27,9 @@ The weather pages show public data snapshots. The radar nowcast follows Flightda
 
 ### Precipitation nowcasting and verification
 
-The backend reads the latest 36 minutes of South China radar scans and classifies echoes using the radar legend’s yellow and red bands. Each district shows whether echoes are already present or how many minutes remain until their earliest projected arrival at a representative point. The radar covers a radius of about 200 km around Shenzhen, and target locations use an approximate registration to the Pearl River estuary.
+The backend reads the latest 36 minutes of South China radar scans and classifies echoes using the radar legend’s yellow and red bands. The district page shows the last successful radar analysis and its forecast. Arrival times are measured from that analysis time. The radar covers a radius of about 200 km around Shenzhen, and target locations use an approximate registration to the Pearl River estuary.
 
-Echo tracking retains joint matches for nearby cells, local rainband matches, and the gaps between echoes. Display boxes split at clear gaps. Broad or curved echoes can use several minimum-area rotated rectangles, with arrows starting outside the leading edge. Changes to the display boxes do not create forecast tracks. The forecast discounts publication latency and counts persistence after issuance, so an echo expected to remain over a target can still produce a short-lead arrival. Longer leads still require support from earlier scans and agreement across motion scenarios.
+Echo tracking retains joint matches for nearby cells, local rainband matches, and the gaps between echoes. Display boxes split at clear gaps. Broad or curved echoes can use several minimum-area rotated rectangles. Arrows show the projected one-hour displacement, with edge arrows shifted inward at full length. The forecast discounts publication latency and counts persistence after issuance, so an echo expected to remain over a target can still produce a short-lead arrival. Longer leads still require support from earlier scans and agreement across motion scenarios.
 
 ### Historical verification
 
@@ -151,7 +151,7 @@ Keep the terminal running and open the displayed URL in a browser. For the Schoo
 python3 development/scripts/preview_vacation.py
 ```
 
-On macOS, use the [double-click launchers](development/launchers) for the site preview, School Closure Simulator, and [local radar nowcast](development/launchers/启动本地雷达预警.command). The radar launcher runs the analysis locally, writes `~/Pictures/深中气象/深圳雷达预警.png`, and opens it in macOS Preview. Use HTTP to load the simulators, since browser workers, terrain, and binary assets depend on it.
+On macOS, double-click the [local radar nowcast launcher](启动本地雷达预警.command) in the project root to generate and preview the two-panel image. Click the image to copy it, zoom, or explicitly save a PNG. The site preview and School Closure Simulator launchers are in [development/launchers](development/launchers). Use HTTP to load the simulators, since browser workers, terrain, and binary assets depend on it.
 
 The site uses prebuilt assets and can run without an npm build. Terrain and simulation code are included. Online basemaps, external runtimes, and linked sources may require an internet connection. Computed simulation products remain available if the basemap fails to load.
 

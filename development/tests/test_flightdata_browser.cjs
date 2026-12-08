@@ -101,7 +101,7 @@ const newPage=async context=>{const page=await context.newPage();await page.cloc
   const sub=await newPage(context);await sub.goto(base+'/project/Flightdat.html');
   await sub.waitForFunction(()=>document.querySelector('#list .row'));
   assert.equal(await sub.locator('#airportSel').inputValue(),'CAN');
-  await sub.locator('.site-nav a[href="index.html"]').click();await sub.waitForURL('**/project/index.html');
+  await sub.locator('[data-site-nav] .nav-item[href="index.html"]').click();await sub.waitForURL('**/project/index.html');
 
   const bad=await newPage(context);await bad.route('**/docs/data/can.json?*',r=>r.fulfill({status:404,body:''}));
   await bad.goto(base+'/Flightdat.html');await bad.getByText('航班资料正在准备',{exact:true}).waitFor();

@@ -45,7 +45,7 @@ const { chromium } = require('playwright');
         await link.waitFor({ state: 'hidden' });
         await trigger.hover();
         await link.click();
-        await page.waitForURL('**/forecast.html');
+        await page.waitForURL('**/simulator.html');
         await page.goto('http://127.0.0.1:14331/');
         await page.locator('#update-close').click();
 

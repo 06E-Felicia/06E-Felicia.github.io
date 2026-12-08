@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from itertools import chain
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 
 from . import south_china_radar as south
@@ -331,6 +332,9 @@ def map_tracks(vectors, core_vectors, grouping, km_pixel):
     return separate
 
 
+ARROW_MINUTES = 60
+
+
 def arrow_path(track):
     center = np.array([track["x"], track["y"]])
     velocity = np.array([track["vx"], track["vy"]])
@@ -350,7 +354,7 @@ def arrow_path(track):
     exit_edges = rate > 1e-8
     edge_distance = ((outline-center)*normals).sum(axis=1)[exit_edges]/rate[exit_edges]
     start = center + (max(0., edge_distance.min())+4)*forward
-    return np.r_[start, start+30*velocity].round(2).tolist()
+    return np.r_[start, start+ARROW_MINUTES*velocity].round(2).tolist()
 
 
 def band_tiles(top, left, mask):
@@ -643,7 +647,8 @@ def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, o
                 track["outline"] = (np.array(track["outline"])+origin).round(2).tolist()
             track["arrow"] = arrow_path(track)
     details.update(mapped)
-    return {**details, "km_pixel": km_pixel, "red_arrivals": red_arrivals, "red_wet": red_wet,
+    return {**details, "km_pixel": km_pixel, "arrow_minutes": ARROW_MINUTES,
+            "red_arrivals": red_arrivals, "red_wet": red_wet,
             "districts": sorted(set(districts)), "frame_count": len(grids), "tracks": tracks,
             "wet_districts": wet}, arrivals
 
@@ -661,8 +666,22 @@ def analyze_scans(now, at, minutes, images, image_url):
             "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat()}, arrivals
 
 
-def run(now):
-    return analyze_scans(now, *load_scans(now))
+def run(now, *, image_output=None):
+    at, minutes, images, image_url = load_scans(now)
+    snapshot, arrivals = analyze_scans(now, at, minutes, images, image_url)
+    if image_output is not None:
+        x, y, width, height = snapshot["image_view"]
+        with Image.open(io.BytesIO(images[-1])) as image:
+            cropped = image.crop((x, y, x+width, y+height)).convert("RGB")
+        with NamedTemporaryFile(dir=image_output.parent, suffix=".webp", delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            cropped.save(temporary, "WEBP", lossless=True)
+            temporary.replace(image_output)
+        finally:
+            temporary.unlink(missing_ok=True)
+        snapshot["display_image"] = image_output.as_posix()
+    return snapshot, arrivals
 
 
 def update_verification(previous, result, district_names):

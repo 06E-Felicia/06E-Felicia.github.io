@@ -119,14 +119,15 @@ def regional_notices(feed, now):
     return notices
 
 
-def fetch_thunder_alert(config, logger, weather=None, now=None):
+def fetch_thunder_alert(config, logger, weather=None, now=None, *, image_output=None):
     now = (now or china_now()).astimezone(CHINA_TZ)
     result = {"enabled": False, "status": "disabled", "generated_at": timestamp(now),
               "notices": [], "radar": {}, "settings": config}
     if config["default_mode"] == "off":
         return result
     try:
-        radar, arrivals = radar_nowcast.run(now)
+        radar, arrivals = (radar_nowcast.run(now, image_output=image_output) if image_output is not None
+                           else radar_nowcast.run(now))
     except Exception as error:
         logger.log_error("precipitation.radar", str(error))
         result["status"] = "source_error"

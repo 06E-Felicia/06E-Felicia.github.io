@@ -74,6 +74,27 @@ class BackendModeTests(unittest.TestCase):
                 updater.main()
         service.set_values.assert_not_called()
 
+    def test_failed_radar_refresh_keeps_last_successful_analysis(self):
+        last = {"generated_at": "2026-12-07T22:00:00+08:00", "notices": [{"district": "福田区"}],
+                "radar": {"observed_at": "2026-12-07T21:54:00+08:00",
+                          "display_image": "assets/data/radar-latest.webp"}}
+        data = {"THUNDER_ALERT_CONFIG": last}
+        service = Mock()
+        service.get_value.side_effect = lambda key, default: data.get(key, default)
+        service.set_values.side_effect = data.update
+        with tempfile.TemporaryDirectory() as work, \
+                patch.object(updater, "VERIFICATION", Path(work)/"verification.json"), \
+                patch.object(updater, "LoggingService", return_value=Mock()), \
+                patch.object(updater, "ConfigurationService", return_value=service), \
+                patch.object(updater, "fetch_shenzhen_weather", return_value={}), \
+                patch("auto_update.utils.radar_nowcast.run", side_effect=OSError("source unavailable")):
+            for _ in range(2):
+                updater.main()
+                current = data["THUNDER_ALERT_CONFIG"]
+                self.assertEqual(current["status"], "source_error")
+                self.assertFalse(current["enabled"])
+                self.assertEqual(current["last_analysis"], last)
+
 
 if __name__ == "__main__":
     unittest.main()

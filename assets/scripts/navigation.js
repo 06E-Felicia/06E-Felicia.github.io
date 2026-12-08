@@ -1,4 +1,53 @@
-// Shared navigation for the weather pages.
+// Shared navigation for all site pages.
+function renderSiteNavigation() {
+    const nav = document.querySelector("[data-site-nav]");
+    if (!nav) return;
+    const page = location.pathname.split("/").pop() || "index.html";
+    const current = page === "VacationReplay.html" ? "Vacation.html" : page;
+    const link = (title, href, topLevel = false) => {
+        const active = href === current ? ' aria-current="' + (href === page ? 'page' : 'location') + '"' : "";
+        const external = href.startsWith("https://") || href.startsWith("assets/images/");
+        return '<a href="' + href + '"' +
+            (topLevel ? ' class="nav-item' + (active ? ' active' : '') + '"' : '') + active +
+            (external ? ' target="_blank" rel="noopener"' : '') + '>' + title + '</a>';
+    };
+    const item = (title, href) => '<li>' + link(title, href, true) + '</li>';
+    const dropdown = (title, links, alignEnd = false) => {
+        const active = links.some(([,href]) => href === current);
+        return '<li class="dropdown' + (alignEnd ? ' nav-align-end' : '') + '">' +
+            '<button type="button" class="nav-item' + (active ? ' active' : '') + '">' + title + '</button>' +
+            '<div class="dropdown-menu">' + links.map(([label, href]) => link(label, href)).join('') + '</div></li>';
+    };
+
+    if (!nav.querySelector(".nav-logo-wrapper")) {
+        nav.innerHTML = '<div class="nav-logo-wrapper"><a class="nav-logo" href="index.html" aria-label="返回首页">' +
+            '<img src="assets/images/profile_photo.jpg" alt=""></a></div>';
+    }
+    const menus = document.createElement("div");
+    menus.className = "nav-menus";
+    menus.innerHTML = '<ul class="nav-group">' +
+        item("今日天气", "index.html") +
+        item("预报", "forecast.html") +
+        item("雷达预警", "nowcast.html") +
+        item("官方预警", "warnings.html") +
+        item("Flightdat 航班精选", "Flightdat.html") +
+        (page === "Feimadat.html" ? item("Feimadat", "Feimadat.html") : "") +
+        item("日本铁道pass地图", "JPRail.html") +
+        item("放假模拟器", "Vacation.html") +
+        dropdown("StormSim", [["StormSim 2.5 Astra", "simulator.html"], ["StormSim 2.5 Sol", "simulator-sol.html"]]) +
+        dropdown("卫星云图", [
+            ["华南雷达", "https://www.nmc.cn/publish/radar/huanan.html"],
+            ["台风卫星云图", "https://www.dapiya.top/satellite/floater/"],
+            ["向日葵圆盘图", "https://www.storm-chasers.cn/wp-content/uploads/satimgs/Composite_TVIS_FDLK.jpg"]
+        ], true) + '</ul><ul class="nav-group">' +
+        dropdown("友情链接", [
+            ["台风论坛", "https://www.tyboard.net/"], ["菜园子的气象栈", "https://smca.fun/"],
+            ["深圳气象台", "https://weather.sz.gov.cn/"], ["深中气象智能体", "agent.html"]
+        ], true) +
+        item("支持我们", "assets/images/crazy_thursday.jpg") + '</ul>';
+    nav.append(menus);
+}
+
 function initDropdownMenus() {
     const items = [...document.querySelectorAll('.nav-bar .dropdown')];
     function closeMenus(except = null) {
@@ -47,5 +96,6 @@ function initDropdownMenus() {
     });
 }
 
+renderSiteNavigation();
 initDropdownMenus();
 

@@ -60,6 +60,7 @@ body{
 
 .wrap{max-width:1580px;margin:0 auto;padding:0 22px 40px}
 
+.btn:focus-visible{outline:3px solid #67c5da;outline-offset:3px}
 .topbar{
   position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;
   gap:18px;padding:14px 22px;margin:0 -22px 18px;
@@ -68,10 +69,6 @@ body{
   border-bottom:1px solid var(--line);
 }
 .brand{display:flex;align-items:center;gap:13px;min-width:0}
-.site-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
-.site-nav a{padding:7px 12px;border-radius:9px;color:#526279;text-decoration:none;font-size:12px;background:#ffffffb8;border:1px solid var(--line)}
-.site-nav a:hover,.site-nav a[aria-current="page"]{color:#0e7490;background:#ecfeff;border-color:#a5dce7}
-.site-nav a:focus-visible,.btn:focus-visible{outline:3px solid #67c5da;outline-offset:3px}
 .logo{
   width:44px;height:44px;flex:none;border-radius:13px;display:grid;place-items:center;
   background:linear-gradient(145deg,#e6f9fd,#eef2ff);
@@ -452,8 +449,11 @@ footer .mono{font-family:var(--mono);letter-spacing:.03em}
 @media(max-width:600px){.detail-times dl{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-times dl>.detail-field:last-child{grid-column:auto}}
 @media(max-width:560px){.brand h1{font-size:22px}}
 </style>
+  <link rel="stylesheet" href="assets/styles/navigation.css?v=20261208">
+  <script defer src="assets/scripts/navigation.js?v=20261208"></script>
 </head>
 <body>
+<nav class="nav-bar" data-site-nav aria-label="网站导航"></nav>
 <div class="bg"></div><div class="grid"></div>
 
 <div class="wrap">
@@ -477,14 +477,6 @@ footer .mono{font-family:var(--mono);letter-spacing:.03em}
     </div>
   </header>
 
-  <nav class="site-nav" aria-label="网站导航">
-    <a href="index.html">← 返回首页</a>
-    <a href="forecast.html">一周天气</a>
-    <a href="warnings.html">预警</a>
-    <a href="simulator.html">StormSim Astra</a>
-    <a href="simulator-sol.html">StormSim Sol</a>
-    <a href="Flightdat.html">Flightdat 航班精选</a>
-  </nav>
 
   <section class="statusbar" aria-label="数据更新时间">
     <div class="item">更新时间 <b id="lastUpdate">--:--:--</b></div>
@@ -1076,6 +1068,7 @@ footer .mono{font-family:var(--mono);letter-spacing:.03em}
     const marker = document.getElementById("currentTimeMarker");
     if (marker) {
       const top = marker.getBoundingClientRect().top + window.scrollY
+        - document.querySelector("[data-site-nav]").getBoundingClientRect().height
         - document.querySelector(".topbar").getBoundingClientRect().height
         - (document.querySelector(".head-row").getBoundingClientRect().height || 0)
         - (el.historyTools.hidden ? 0 : el.historyTools.getBoundingClientRect().height) - 12;

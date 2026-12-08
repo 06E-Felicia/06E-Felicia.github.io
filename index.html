@@ -10,6 +10,8 @@
     <meta name="description" content="深中气象 - 提供深圳市最新天气实况、预报和预警信息，助您做好出行和生活安排。">
     <meta name="keywords" content="深中气象, 深圳天气, 天气预报, 天气实况, 天气预警, 台风预报, 卫星云图, 气象信息">
     <link rel="stylesheet" href="assets/styles/radar-maps.css?v=4">
+  <link rel="stylesheet" href="assets/styles/navigation.css?v=20261208">
+  <script defer src="assets/scripts/navigation.js?v=20261208"></script>
 </head>
 
 <body>
@@ -75,7 +77,7 @@
         </div>
     </div>
 
-    <nav class="nav-bar">
+    <nav class="nav-bar" data-site-nav aria-label="网站导航">
         <div class="nav-logo-wrapper">
             <div class="nav-logo" onclick="toggleAvatarMenu(event)">
                 <img src="assets/images/profile_photo.jpg" alt="Avatar">
@@ -87,38 +89,6 @@
                 <a href="https://06e-felicia.github.io/agent.html" target="_blank">深中气象智能体</a>
                 <a href="https://06e-felicia.github.io/index.html" target="_blank">空门苍の咖啡馆</a>
             </div>
-        </div>
-        <div class="nav-menus">
-            <ul class="nav-group">
-                <li><a href="index.html" class="nav-item active">今日天气</a></li>
-                <li><a href="forecast.html" class="nav-item">预报</a></li>
-                <li><a href="nowcast.html" class="nav-item">雷达预警</a></li>
-                <li><a href="Flightdat.html" class="nav-item">Flightdat 航班精选</a></li>
-                <li><a href="JPRail.html" class="nav-item">日本铁道pass地图</a></li>
-                <li><a href="Vacation.html" class="nav-item">放假模拟器</a></li>
-                <li class="dropdown"><a href="#" class="nav-item">StormSim</a><div class="dropdown-menu"><a href="simulator.html">StormSim 2.5 Astra</a><a href="simulator-sol.html">StormSim 2.5 Sol</a></div></li>
-                <li class="dropdown">
-                    <a href="#" class="nav-item">卫星云图</a>
-                    <div class="dropdown-menu">
-                        <a href="https://www.nmc.cn/publish/radar/huanan.html" target="_blank">华南雷达</a>
-                        <a href="https://www.dapiya.top/satellite/floater/" target="_blank">台风卫星云图</a>
-                        <a href="https://www.storm-chasers.cn/wp-content/uploads/satimgs/Composite_TVIS_FDLK.jpg"
-                            target="_blank">向日葵圆盘图</a>
-                    </div>
-                </li>
-            </ul>
-            <ul class="nav-group">
-                <li class="dropdown">
-                    <a href="#" class="nav-item">友情链接</a>
-                    <div class="dropdown-menu" style="left: auto; right: 0;">
-                        <a href="https://www.tyboard.net/" target="_blank">台风论坛</a>
-                        <a href="https://smca.fun/" target="_blank">菜园子的气象栈</a>
-                        <a href="https://weather.sz.gov.cn/" target="_blank">深圳气象台</a>
-                    </div>
-                </li>
-                <li><a href="assets/images/crazy_thursday.jpg"
-                        class="nav-item" target="_blank">支持我们</a></li>
-            </ul>
         </div>
     </nav>
 
@@ -167,9 +137,8 @@
         <img src="assets/images/cursor.png" alt="Display">
     </div>
 
-    <script src="assets/scripts/navigation.js?v=20261022-bugfix"></script>
     <script src="assets/scripts/weather-data.js?v=20261021"></script>
-    <script src="assets/scripts/nowcast.js?v=12"></script>
+    <script src="assets/scripts/nowcast.js?v=14"></script>
     <script src="assets/scripts/thunder.js?v=20261207-echo-colors"></script>
     <script src="assets/scripts/script.js?v=20261022-bugfix"></script>
 

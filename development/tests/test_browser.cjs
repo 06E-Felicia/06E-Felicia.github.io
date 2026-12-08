@@ -33,7 +33,12 @@ const { chromium } = require('playwright');
                 }],
                 core_vectors: [
                     {x:640,y:320,vx:0,vy:-.25,speed:20.4,type:'强回波核心',footprint:[630,315,20,10]},
-                    {x:751,y:300,vx:.2,vy:-.2,speed:23.1}
+                    {x:751,y:300,vx:.2,vy:-.2,speed:23.1},
+                    {arrow:[590,184,583,170],speed:77.7},
+                    {arrow:[594,340,580,340],speed:81.1},
+                    {arrow:[856,370,875,370],speed:82.2},
+                    {arrow:[804,445,804,466],speed:83.3},
+                    {arrow:[832,452,860,452],speed:37.2}
                 ],
                 image: 'https://image.nmc.cn/product/test.PNG',
                 districts: ['福田区', '南山区', '罗湖区', '龙华区', '宝安区'],
@@ -46,6 +51,8 @@ const { chromium } = require('playwright');
                 return route.fulfill({path: path.resolve('favicon.ico')});
             if (url.origin !== 'http://127.0.0.1:14331') return route.abort();
             if (url.pathname === '/config.json') return route.fulfill({ json: fixture });
+            if (url.pathname === '/assets/data/radar-latest.webp')
+                return route.fulfill({path: path.resolve('favicon.ico')});
             const file = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : url.pathname));
             if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
             await route.fulfill({ path: file });
@@ -73,22 +80,36 @@ const { chromium } = require('playwright');
         assert.equal(await page.locator('#radar-raster').getAttribute('viewBox'), '579 171 294 294');
         assert.equal(await page.locator('#scan').getAttribute('width'), '990');
         const arrows = page.locator('#vectors line[marker-end]');
-        assert.equal(await arrows.count(), 3);
-        const [coreArrow, , groupArrow] = await arrows.evaluateAll(lines => lines.map(line =>
-            ['x1','x2','y1','y2','stroke'].map(key => line.getAttribute(key))));
+        assert.equal(await arrows.count(), 8);
+        const vector = speed => arrows.filter({hasText:speed+' km/h'}).evaluate(line =>
+            ['x1','x2','y1','y2'].map(key => Number(line.getAttribute(key))));
+        const coreArrow = await vector(20.4), groupArrow = await vector(29.4);
         assert.equal(coreArrow[0], coreArrow[1]);
         assert.equal(Number(coreArrow[2]), 311);
-        assert.equal(Number(coreArrow[3]), 303.5);
+        assert.equal(Number(coreArrow[3]), 296);
         assert.ok(Number(groupArrow[0]) > 753 || Number(groupArrow[2]) < 297);
-        assert.equal(Number(groupArrow[1])-Number(groupArrow[0]), 9);
-        assert.equal(Number(groupArrow[3])-Number(groupArrow[2]), -6);
-        assert.ok([coreArrow, groupArrow].every(arrow => arrow[4] === '#000'));
+        assert.equal(groupArrow[1]-groupArrow[0], 18);
+        assert.equal(groupArrow[3]-groupArrow[2], -12);
+        for (const [speed,dx,dy] of [[77.7,-14,-28],[81.1,-28,0],[82.2,38,0],[83.3,0,42]]) {
+            const [x1,x2,y1,y2]=await vector(speed);
+            assert.equal(x2-x1,dx);
+            assert.equal(y2-y1,dy);
+        }
+        assert.ok(await arrows.evaluateAll(lines => lines.every(line => line.getAttribute('stroke') === '#000')));
         assert.equal(await page.locator('#radar-arrow-head path').getAttribute('fill'), '#000');
         const frame = page.locator('#vectors polygon[stroke-dasharray]');
         assert.equal(await frame.count(), 1);
         assert.equal(await frame.getAttribute('stroke'), '#000');
         assert.equal(await frame.getAttribute('points'), '692,320 744,298 752,319 700,341');
-        assert.deepEqual(await page.locator('#vectors .radar-speed').allTextContents(), ['20.4 km/h', '23.1 km/h', '29.4 km/h']);
+        assert.equal(await page.locator('#vectors .radar-speed').count(), 8);
+        assert.ok(await page.locator('#vectors').evaluate(overlay => {
+            const {x, y, width, height} = overlay.viewBox.baseVal;
+            return [...overlay.querySelectorAll('.radar-speed, line')].every(node => {
+                const box = node.getBBox(), padding = node.tagName === 'line' ? 6 : 1;
+                return box.x - padding >= x && box.y - padding >= y &&
+                    box.x + box.width + padding <= x + width && box.y + box.height + padding <= y + height;
+            });
+        }), 'arrows and speed labels remain inside the radar crop');
         assert.ok(await page.locator('#vectors').evaluate(overlay => {
             const arrows = [...overlay.querySelectorAll('line')].map(line => line.getBBox());
             return [...overlay.querySelectorAll('.radar-speed')].every(label => {
@@ -152,6 +173,20 @@ const { chromium } = require('playwright');
         await page.clock.runFor(30 * 60000);
         assert.equal(await page.locator('#thunder-overlay').isVisible(), false);
         assert.equal(await page.locator('#alert-overlay').isVisible(), true);
+
+        const lastAnalysis=fixture.THUNDER_ALERT_CONFIG;
+        lastAnalysis.radar.display_image='assets/data/radar-latest.webp';
+        fixture.THUNDER_ALERT_CONFIG={status:'source_error',radar:{},last_analysis:lastAnalysis};
+        await page.clock.fastForward(48*3600000);
+        await page.goto('http://127.0.0.1:14331/nowcast.html');
+        await page.locator('#radar-raster').waitFor({state:'visible'});
+        await page.locator('#district-map path').first().waitFor();
+        assert.match(await page.locator('#analysis-status').innerText(), /上次分析时间.*12:05/);
+        assert.match(await page.locator('#scan').getAttribute('href'), /^assets\/data\/radar-latest\.webp\?scan=/);
+        assert.equal(await page.locator('#scan').getAttribute('x'),'579');
+        assert.equal(await page.locator('#scan').getAttribute('width'),'294');
+        assert.equal(await impact('南山区').textContent(), '预计 35 分钟后受影响');
+        assert.equal(await arrows.count(), 8);
         assert.deepEqual(errors, []);
         console.log('PASS: desktop/mobile layout, no visitor controls, old local preference ignored, backend modes, popup queue, lead classification and radar expiry; no page JS errors.');
     } finally { await browser.close(); }

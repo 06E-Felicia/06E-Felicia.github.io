@@ -45,7 +45,7 @@ class MaintenanceTests(unittest.TestCase):
                                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'))
                         self.assertFalse(any('/data/' in p or p.endswith('.json') for p in requests))
                         self.assertEqual(errors,[])
-                        page.locator('.site-nav a[href="index.html"]').click()
+                        page.locator('[data-site-nav] .nav-item[href="index.html"]').click()
                         page.wait_for_url('**/index.html')
                         context.close()
             finally:browser.close()

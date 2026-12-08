@@ -231,7 +231,7 @@ class RadarTests(unittest.TestCase):
         start_x, start_y, end_x, end_y = radar.arrow_path(
             {"x": center[0], "y": center[1], "outline": outline, "vx": 0, "vy": -.5})
         self.assertEqual(start_x, end_x)
-        self.assertAlmostEqual(start_y-end_y, 15)
+        self.assertAlmostEqual(start_y-end_y, 30)
         edge = np.roll(outline, -1, axis=0)-outline
         relative = np.array([start_x, start_y])-outline
         self.assertTrue(np.any(edge[:,0]*relative[:,1] - edge[:,1]*relative[:,0] < 0))
@@ -243,6 +243,45 @@ class RadarTests(unittest.TestCase):
         sections = list(radar.outline_sections(0, 0, grid, 1.36))
         self.assertGreater(len(sections), 1)
         self.assertEqual(sum(mask.sum() for _, _, mask, _ in sections), grid.sum())
+
+    def test_png_weather_arrows_and_speed_labels_stay_inside_crop(self):
+        from PIL import Image, ImageChops
+        from development.scripts.local_radar_nowcast import draw_radar
+
+        image = Image.new("RGB", (320, 320), "white")
+        scan = {"image_view": [40, 60, 120, 120], "arrow_minutes": 60, "vectors": [
+            {"arrow": [60, 80, 53, 58], "speed": 39.8},
+            {"arrow": [49, 100, 41, 100], "speed": 32},
+            {"arrow": [150, 110, 161, 110], "speed": 50},
+            {"arrow": [100, 170, 100, 181], "speed": 42},
+        ]}
+        empty = Image.new("RGB", (120, 120), "white")
+        bounds = ImageChops.difference(draw_radar(image, scan, 120), empty).getbbox()
+        self.assertIsNotNone(bounds)
+        self.assertTrue(all(2 <= edge <= 118 for edge in bounds))
+        self.assertLess(bounds[0], 15)
+        self.assertGreater(bounds[2], 105)
+
+    def test_successful_scan_persists_exact_cropped_picture(self):
+        from io import BytesIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+
+        buffer = BytesIO()
+        original = Image.new("RGB", (60, 30), "#abcdef")
+        original.putpixel((10, 11), (255, 0, 0))
+        original.save(buffer, "PNG")
+        now = datetime.now(radar.HKT)
+        with TemporaryDirectory() as work, \
+             patch.object(radar, "load_scans", return_value=(now, [], [buffer.getvalue()], "test")), \
+             patch.object(radar, "analyze_scans", return_value=({"image_view": [10, 11, 20, 15]}, {})):
+            target = Path(work)/"radar-latest.webp"
+            snapshot, _ = radar.run(now, image_output=target)
+            self.assertEqual(snapshot["display_image"], target.as_posix())
+            with Image.open(target) as cropped:
+                self.assertEqual(cropped.size, (20, 15))
+                self.assertEqual(cropped.getpixel((0, 0)), (255, 0, 0))
 
     def test_locally_growing_echo_gets_only_short_range_warning(self):
         y, x = np.mgrid[:120, :120]

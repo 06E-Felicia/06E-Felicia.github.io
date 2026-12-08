@@ -1,0 +1,275 @@
+/* 导航栏 */
+.nav-bar {
+    --nav-height: 70px;
+    --nav-ink: rgba(247, 252, 255, 0.96);
+    --nav-muted: rgba(220, 236, 255, 0.72);
+    --nav-accent: #6ccfff;
+    --nav-accent-warm: #ffd38f;
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    min-height: var(--nav-height);
+    flex: none;
+    font-family: 'PingFang SC', -apple-system, sans-serif;
+    background: linear-gradient(115deg, rgba(10, 28, 52, 0.74), rgba(10, 20, 38, 0.64));
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-bottom: 1px solid rgba(147, 206, 255, 0.35);
+    box-shadow: 0 10px 35px rgba(6, 17, 30, 0.45);
+    display: flex;
+    align-items: center;
+    padding: 8px clamp(10px, 2vw, 30px);
+    gap: 14px;
+    box-sizing: border-box;
+    z-index: 10002;
+}
+
+.nav-bar::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at 12% 0%, rgba(108, 207, 255, 0.18), transparent 40%),
+        radial-gradient(circle at 88% 0%, rgba(255, 211, 143, 0.12), transparent 36%);
+    z-index: -1;
+}
+
+.nav-logo-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.nav-logo {
+    cursor: pointer;
+    height: 55px;
+    width: 55px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1.5px solid rgba(187, 228, 255, 0.58);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 0 0 3px rgba(123, 190, 255, 0.16), 0 12px 28px rgba(3, 9, 19, 0.38);
+    transition: transform 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.nav-logo:hover {
+    transform: translateY(-1px) scale(1.02);
+    border-color: rgba(222, 243, 255, 0.9);
+    box-shadow: 0 0 0 3px rgba(123, 190, 255, 0.25), 0 16px 32px rgba(1, 8, 18, 0.5);
+}
+
+.nav-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nav-menus {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+}
+
+.nav-group {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.nav-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    color: var(--nav-muted);
+    text-decoration: none;
+    font: 600 14px/1.4 'PingFang SC', -apple-system, sans-serif;
+    cursor: pointer;
+    white-space: nowrap;
+    letter-spacing: 0.03em;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    transition: color 0.25s ease, background 0.25s ease, border-color 0.25s ease,
+        transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.nav-item::after {
+    content: "";
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, var(--nav-accent), var(--nav-accent-warm));
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 0.25s ease;
+}
+
+.nav-item:hover {
+    color: var(--nav-ink);
+    border-color: rgba(178, 220, 255, 0.45);
+    background: rgba(255, 255, 255, 0.1);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 24px rgba(6, 18, 33, 0.35);
+}
+
+.nav-item:hover::after,
+.nav-item.active::after {
+    transform: scaleX(1);
+}
+
+.nav-item.active {
+    color: var(--nav-ink);
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(202, 234, 255, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 20px rgba(5, 17, 32, 0.3);
+}
+
+.dropdown {
+    position: relative;
+}
+
+.dropdown>.nav-item {
+    padding-right: 24px;
+}
+
+.dropdown>.nav-item::before {
+    content: "▾";
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 11px;
+    color: rgba(220, 238, 255, 0.8);
+    transition: transform 0.2s ease;
+}
+
+.dropdown.is-open>.nav-item::before {
+    transform: translateY(-50%) rotate(180deg);
+}
+
+.dropdown-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    background: linear-gradient(170deg, rgba(20, 35, 57, 0.95), rgba(10, 17, 30, 0.94));
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(186, 226, 255, 0.28);
+    border-radius: 16px;
+    min-width: 190px;
+    padding: 8px 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(8px) scale(0.98);
+    transform-origin: top;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    box-shadow: 0 20px 45px rgba(0, 0, 0, 0.5);
+    z-index: 10003;
+}
+
+.dropdown.is-open > .dropdown-menu {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+}
+
+/* Bridge the visual gap too; the JS disclosure remains pinned after hover. */
+.dropdown > .dropdown-menu::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -12px;
+    height: 12px;
+}
+
+.dropdown-menu a {
+    display: block;
+    color: rgba(238, 247, 255, 0.86);
+    text-decoration: none;
+    padding: 11px 18px;
+    font-size: 13px;
+    border-left: 2px solid transparent;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.dropdown-menu a[aria-current],
+.dropdown-menu a:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    border-left-color: var(--nav-accent);
+}
+
+/* 头像菜单 */
+.nav-logo-wrapper .dropdown-menu {
+    top: calc(100% + 12px);
+    left: 0;
+    min-width: 220px;
+}
+
+.nav-logo-wrapper .dropdown-menu.active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+}
+
+.nav-logo-wrapper .dropdown-menu a {
+    padding: 12px 18px;
+    font-size: 14px;
+    color: rgba(245, 251, 255, 0.9);
+    font-weight: 500;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.nav-logo-wrapper .dropdown-menu a:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: #fff;
+    border-left-color: var(--nav-accent);
+}
+
+.nav-logo-wrapper .dropdown-menu a:last-child {
+    border-bottom: none;
+}
+
+
+.nav-align-end > .dropdown-menu { left: auto; right: 0; }
+.nav-bar :focus-visible { outline: 2px solid var(--nav-accent); outline-offset: 2px; }
+
+@media (max-width: 1150px) {
+    .nav-bar { gap: 10px; min-height: 58px; }
+    .nav-logo { width: 42px; height: 42px; }
+    .nav-item { font-size: 12px; padding: 6px 9px; }
+    .nav-menus, .nav-group { gap: 4px; }
+    .nav-menus { justify-content: flex-start; position: relative; }
+    .nav-menus .dropdown { position: static; }
+    .nav-menus .dropdown-menu {
+        left: 0; right: auto; top: calc(100% + 6px);
+        width: min(275px, 100%); min-width: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .nav-bar { gap: 8px; padding: 8px; }
+    .nav-logo { width: 36px; height: 36px; }
+    .nav-item { font-size: 11px; padding: 6px 8px; }
+    .dropdown > .nav-item { padding-right: 20px; }
+    .dropdown > .nav-item::before { right: 8px; }
+}
