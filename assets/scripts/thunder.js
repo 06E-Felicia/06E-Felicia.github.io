@@ -30,7 +30,10 @@ const ThunderAlerts = (() => {
     function renderNotices() {
         const evidence = document.getElementById("thunder-evidence");
         evidence.replaceChildren();
-        for (const notice of config.notices) {
+        const priority = notice => (notice.echo_color === "red" ? 4 : notice.echo_color === "yellow" ? 2 : 0)
+            + Number(Boolean(notice.ongoing));
+        const notices = [...config.notices].sort((a,b) => priority(b)-priority(a));
+        for (const notice of notices) {
             if (notice.district && Date.parse(notice.arrival_end) <= Date.now()) continue;
             const heading = document.createElement("h3"), message = document.createElement("p");
             const minutesLeft = Math.floor((Date.parse(notice.arrival_start) - Date.now()) / 60000);

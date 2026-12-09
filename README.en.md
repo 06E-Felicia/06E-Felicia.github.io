@@ -23,7 +23,7 @@ The Shenzhen Middle School Weather Club website brings together local weather an
 | [Feimadat.html](Feimadat.html) | Legacy VariFlight page and data tools. Access is through its direct URL, and the collection workflow runs manually. |
 | [agent.html](agent.html) | Link to the weather assistant |
 
-The weather pages show public data snapshots. The radar nowcast follows Flightdat updates year-round and uses the National Meteorological Centre’s South China radar composite to monitor 74 representative subdistrict points in Shenzhen. The earliest time in the arrival window must be at least 60 minutes after publication to qualify for the “one hour or more” label. The nowcast tracks radar echoes aloft. Consult the meteorological authorities for official warnings. [South China radar composite](https://www.nmc.cn/publish/radar/huanan.html)
+The weather pages show public data snapshots. GitHub Actions checks Shenzhen observations, forecasts, and official warnings independently every 30 minutes. Recent observations from the SMCA Shenzhen station serve as a fallback when the official observation feed is unavailable. The radar nowcast follows Flightdat updates year-round and uses the National Meteorological Centre’s South China radar composite to monitor 74 representative subdistrict points in Shenzhen. The earliest time in the arrival window must be at least 60 minutes after publication to qualify for the “one hour or more” label. The nowcast tracks radar echoes aloft. Consult the meteorological authorities for official warnings. [South China radar composite](https://www.nmc.cn/publish/radar/huanan.html)
 
 ### Precipitation nowcasting and verification
 

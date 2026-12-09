@@ -1,117 +1,133 @@
 {
     "LIVE_DATA": {
-        "time": "2026-11-04 18:10",
-        "t": "26°C",
-        "th": "29°C",
-        "tl": "25°C",
-        "r_day": "0mm",
-        "r_1h": "0mm",
-        "p": "1008.3hPa"
+        "time": "2026-12-09 10:00",
+        "t": "23.6°C",
+        "th": "25.9°C",
+        "tl": "23.2°C",
+        "r_day": "5.9mm",
+        "r_1h": "0.1mm",
+        "p": "1007.2hPa"
     },
     "MANUAL_CONFIG": {
-        "low": "25°C",
-        "high": "29°C",
-        "humidity": "70%-95%",
-        "rainProb": "多云间阴天，偶有零星小雨",
-        "wind": "2-3级",
-        "dir": "东风",
-        "icon": "assets/images/weather_icons/03.png",
+        "low": "19°C",
+        "high": "25°C",
+        "humidity": "80%-100%",
+        "rainProb": "阴天，有阵雨，伴有分散雷暴，部分时间雨势较大",
+        "wind": "2-4级",
+        "dir": "南风",
+        "icon": "assets/images/weather_icons/06.png",
         "bg": "assets/images/background.jpg"
     },
     "ALERT_CONFIG": {
         "enabled": true,
-        "title": "深圳市森林火险橙色预警",
-        "image": "https://weather.sz.gov.cn/alarmIcon/senlinhuoxianchengse.png",
-        "message": "【深圳市森林火险黄色预警信号升级为橙色】深圳市森林防灭火指挥部和深圳市气象台2026年10月22日09时30分将全市陆地森林火险黄色预警信号升级为橙色，预计我市天气将持续干燥，森林火险气象等级高，林内可燃物容易燃烧，森林火灾容易发生，火势蔓延速度快，有关主管部门加大巡山护林力度，严格管制野外火源。"
+        "title": "深圳市暴雨黄色预警",
+        "image": "https://weather.sz.gov.cn/alarmIcon/baoyuhuangse.png",
+        "message": "【深圳市暴雨黄色预警信号】预计全市未来3-6小时内将出现30-50毫米降水，深圳市气象台2026年12月09日08时00分在全市发布暴雨黄色预警信号，全市进入暴雨戒备状态，存在山洪风险，请注意防御暴雨可能引发的局部内涝、山洪等灾害。"
     },
     "FORECAST": [
         {
-            "date": "11月5日",
+            "date": "12月9日",
+            "valid_date": "2026-12-09",
+            "weekday": "周三",
+            "weather": "阴天，有阵雨，伴有分散雷暴，部分时间雨势较大",
+            "low": "19°C",
+            "high": "25°C",
+            "humidity": "80%-100%",
+            "wind": "南风 2-4级",
+            "icon": "assets/images/weather_icons/06.png",
+            "published_at": "2026-12-09 08:12:00"
+        },
+        {
+            "date": "12月10日",
+            "valid_date": "2026-12-10",
             "weekday": "周四",
-            "weather": "多云间阴天，偶有零星小雨",
-            "low": "25°C",
-            "high": "29°C",
-            "humidity": "70%-95%",
-            "wind": "东风 2-3级",
-            "icon": "assets/images/weather_icons/03.png",
-            "published_at": "2026-11-04 15:25:00"
+            "weather": "阴天，有小雨",
+            "low": "16°C",
+            "high": "19°C",
+            "humidity": "75%-100%",
+            "wind": "北风 3-4级",
+            "icon": "assets/images/weather_icons/07.png",
+            "published_at": "2026-12-09 08:12:30"
         },
         {
-            "date": "11月6日",
+            "date": "12月11日",
+            "valid_date": "2026-12-11",
             "weekday": "周五",
-            "weather": "多云间阴天，局部偶有零星小雨",
-            "low": "24°C",
-            "high": "29°C",
-            "humidity": "65%-90%",
-            "wind": "东风 2-3级",
-            "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
+            "weather": "阴天，有小到中雨局部有大雨",
+            "low": "14°C",
+            "high": "17°C",
+            "humidity": "75%-100%",
+            "wind": "北风 3级",
+            "icon": "assets/images/weather_icons/08.png",
+            "published_at": "2026-12-09 08:12:30"
         },
         {
-            "date": "11月7日",
+            "date": "12月12日",
+            "valid_date": "2026-12-12",
             "weekday": "周六",
-            "weather": "多云间阴天，局部有零星小雨",
-            "low": "23°C",
-            "high": "27°C",
-            "humidity": "60%-90%",
-            "wind": "东风 3-4级",
-            "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
+            "weather": "阴天间多云，有分散小雨",
+            "low": "16°C",
+            "high": "22°C",
+            "humidity": "70%-95%",
+            "wind": "东北转东风 3级",
+            "icon": "assets/images/weather_icons/03.png",
+            "published_at": "2026-12-09 08:12:30"
         },
         {
-            "date": "11月8日",
+            "date": "12月13日",
+            "valid_date": "2026-12-13",
             "weekday": "周日",
-            "weather": "多云，局部偶有零星小雨",
-            "low": "22°C",
-            "high": "28°C",
-            "humidity": "60%-90%",
-            "wind": "东风 3-4级",
-            "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
+            "weather": "阴天间多云，有阵雨",
+            "low": "18°C",
+            "high": "24°C",
+            "humidity": "70%-95%",
+            "wind": "东南风 2-3级",
+            "icon": "assets/images/weather_icons/03.png",
+            "published_at": "2026-12-09 08:12:30"
         },
         {
-            "date": "11月9日",
+            "date": "12月14日",
+            "valid_date": "2026-12-14",
             "weekday": "周一",
-            "weather": "多云转晴天",
-            "low": "20°C",
-            "high": "27°C",
-            "humidity": "60%-85%",
+            "weather": "阵雨转多云",
+            "low": "17°C",
+            "high": "22°C",
+            "humidity": "65%-95%",
             "wind": "东北风 3-4级",
             "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
+            "published_at": "2026-12-09 08:12:30"
         },
         {
-            "date": "11月10日",
+            "date": "12月15日",
+            "valid_date": "2026-12-15",
             "weekday": "周二",
-            "weather": "晴天间多云，空气干燥",
-            "low": "17°C",
-            "high": "25°C",
-            "humidity": "50%-85%",
-            "wind": "北风 3级",
-            "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
-        },
-        {
-            "date": "11月11日",
-            "weekday": "周三",
-            "weather": "晴天间多云，空气干燥",
-            "low": "17°C",
-            "high": "26°C",
-            "humidity": "50%-85%",
+            "weather": "多云间阴天",
+            "low": "16°C",
+            "high": "22°C",
+            "humidity": "60%-90%",
             "wind": "东北风 3级",
             "icon": "assets/images/weather_icons/02.png",
-            "published_at": "2026-11-04 15:25:59"
+            "published_at": "2026-12-09 08:12:30"
         }
     ],
     "WARNINGS": [
         {
-            "title": "深圳市森林火险橙色预警",
-            "type": "森林火险",
-            "color": "橙色",
-            "message": "【深圳市森林火险黄色预警信号升级为橙色】深圳市森林防灭火指挥部和深圳市气象台2026年10月22日09时30分将全市陆地森林火险黄色预警信号升级为橙色，预计我市天气将持续干燥，森林火险气象等级高，林内可燃物容易燃烧，森林火灾容易发生，火势蔓延速度快，有关主管部门加大巡山护林力度，严格管制野外火源。",
-            "published_at": "2026-10-22 09:30:00",
-            "area": "全市陆地",
-            "icon": "https://weather.sz.gov.cn/alarmIcon/senlinhuoxianchengse.png"
+            "title": "深圳市暴雨黄色预警",
+            "type": "暴雨",
+            "color": "黄色",
+            "message": "【深圳市暴雨黄色预警信号】预计全市未来3-6小时内将出现30-50毫米降水，深圳市气象台2026年12月09日08时00分在全市发布暴雨黄色预警信号，全市进入暴雨戒备状态，存在山洪风险，请注意防御暴雨可能引发的局部内涝、山洪等灾害。",
+            "published_at": "2026-12-09 08:00:00",
+            "area": "全市陆地、珠江口、深圳湾、大鹏湾、大亚湾",
+            "icon": "https://weather.sz.gov.cn/alarmIcon/baoyuhuangse.png"
+        },
+        {
+            "title": "深圳市雷电预警",
+            "type": "雷电",
+            "color": "",
+            "message": "【深圳市雷电预警信号】深圳市气象台于2026年12月09日05时00分发布全市雷电预警信号，预计全市将受雷电影响。市民停留在安全地方。",
+            "published_at": "2026-12-09 05:00:00",
+            "area": "全市陆地、珠江口、深圳湾、大鹏湾、大亚湾",
+            "icon": "https://weather.sz.gov.cn/alarmIcon/leidian.png"
         }
     ],
     "THUNDER_MONITOR_CONFIG": {
@@ -740,8 +756,14 @@
     },
     "META": {
         "source": "深圳市气象台",
-        "forecast_updated_at": "11月4日 15:25",
-        "updated_at": "2026-11-04 18:10",
-        "warnings_updated_at": "2026-10-22 09:30:00"
+        "forecast_updated_at": "12月9日 08:12",
+        "updated_at": "2026-12-09 10:00",
+        "warnings_updated_at": "2026-12-09 08:00:00",
+        "live_source": "深圳市气象台"
+    },
+    "SHORT_FORECAST": {
+        "weather": "阴天，有阵雨，伴有分散雷暴，部分时间雨势较大",
+        "period": "今天06-20时",
+        "published_at": "2026-12-09 08:12:00"
     }
 }

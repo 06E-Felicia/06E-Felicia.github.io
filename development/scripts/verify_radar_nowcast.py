@@ -140,7 +140,7 @@ def targets(box, region, project=None):
     if region == "shenzhen":
         if project is None:
             return radar.target_grid(box)
-        stations = json.loads(radar.TARGETS.read_text())["stations"]
+        stations = radar.mainland_stations()
         return project([(p["lon"], p["lat"]) for p in stations]), np.array([p["district"] for p in stations])
     # Fixed independent transfer grid throughout the inland and offshore PRD.
     # Each point is scored individually; these are not Shenzhen districts.

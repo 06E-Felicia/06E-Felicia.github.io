@@ -16,6 +16,9 @@ on:
     workflows: ['更新航班数据', '每日更新飞常准航班']
     types: [completed]
     branches: [main]
+  schedule:
+    # 航班任务仍触发雷达外推。独立定时只刷新深圳实况、预报和官方预警。
+    - cron: '13,43 * * * *'
   workflow_dispatch:
     inputs:
       monitor_mode:
@@ -102,6 +105,8 @@ jobs:
         if: steps.frequency.outputs.run == 'true'
         run: |
           python -m pip install -r auto_update/requirements-radar.txt
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then exit 0; fi
+          python -B -m unittest discover -s development/tests -p 'test_shenzhen_weather.py' -v
           python -B -m unittest discover -s development/tests -p 'test_radar_nowcast.py' -v
           python -B -m unittest discover -s development/tests -p 'test_thunder.py' -v
           python -B -m unittest discover -s development/tests -p 'test_monitor_backend.py' -v
@@ -113,8 +118,13 @@ jobs:
         if: steps.frequency.outputs.run == 'true'
         env:
           THUNDER_MONITOR_MODE: ${{ inputs.monitor_mode || 'keep' }}
+          WEATHER_LOG_PATH: "${{ runner.temp }}/shenzhen-weather.log"
         run: |
-          python auto_update/updater.py
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            python auto_update/updater.py --weather-only
+          else
+            python auto_update/updater.py
+          fi
 
       - name: 显示后台开关状态
         if: steps.frequency.outputs.run == 'true'
@@ -124,14 +134,19 @@ jobs:
           with open("config.json", encoding="utf-8") as source:
               config = json.load(source)
           mode = config["THUNDER_MONITOR_CONFIG"]["default_mode"]
+          live = config.get("LIVE_DATA", {})
+          metadata = config.get("META", {})
           labels = {"auto": "自动（全年）", "on": "开启（全年）", "off": "关闭"}
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("## 降水监测后台开关\n\n")
               summary.write(f"当前全站模式：**{labels[mode]}**\n\n")
               summary.write("设置保存在 config.json；后续定时运行保持此设置。\n")
+              summary.write(f"深圳实况观测时间 **{live.get('time', '暂无')}**（北京时间）\n")
+              summary.write(f"实况来源 {metadata.get('live_source', '深圳市气象台')}\n")
           PY
 
       - name: 提交并推送到仓库
+        id: data_commit
         if: steps.frequency.outputs.run == 'true'
         run: |
           git config user.name "WeatherBot"
@@ -142,11 +157,15 @@ jobs:
           fi
           if git diff --cached --quiet; then
             echo "No changes to commit"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "Auto Update: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           for attempt in 1 2 3; do
-            if git push origin HEAD:"$DEFAULT_BRANCH"; then exit 0; fi
+            if git push origin HEAD:"$DEFAULT_BRANCH"; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             git fetch origin "$DEFAULT_BRANCH"
             # Never overwrite a concurrent config edit: a conflict fails the job.
             git rebase FETCH_HEAD || exit 1
@@ -160,23 +179,23 @@ jobs:
       # Do not also enable branch-source publishing: it races this deployment.
       # Publish the same refreshed checkout explicitly; no personal token needed.
       - name: 保留最近一次强对流模拟结果
-        if: steps.frequency.outputs.run == 'true'
+        if: steps.frequency.outputs.run == 'true' && (github.event_name != 'schedule' || steps.data_commit.outputs.changed == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m simulation.restore
 
       - name: 配置 GitHub Pages
-        if: steps.frequency.outputs.run == 'true'
+        if: steps.frequency.outputs.run == 'true' && (github.event_name != 'schedule' || steps.data_commit.outputs.changed == 'true')
         uses: actions/configure-pages@v5
 
       - name: 上传网站
-        if: steps.frequency.outputs.run == 'true'
+        if: steps.frequency.outputs.run == 'true' && (github.event_name != 'schedule' || steps.data_commit.outputs.changed == 'true')
         uses: actions/upload-pages-artifact@v4
         with:
           path: '.'
 
       - name: 发布最新天气数据到网站
-        if: steps.frequency.outputs.run == 'true'
+        if: steps.frequency.outputs.run == 'true' && (github.event_name != 'schedule' || steps.data_commit.outputs.changed == 'true')
         id: deployment
         uses: ./.github/actions/deploy-pages-with-retry
         timeout-minutes: 30

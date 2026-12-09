@@ -15,14 +15,18 @@ from . import south_china_radar as south
 from .radar_overlay import layout
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage, signal, spatial
 
 BASE = "https://www.hko.gov.hk/wxinfo/radars/R4_GIS_rad_256/"
 INDEX = BASE + "R4_GIS_server_Radar_256.kml"
 HKT = timezone(timedelta(hours=8))
 TARGETS = Path(__file__).resolve().parents[2] / "assets/data/vacation-warning-stations.json"
+DISTRICT_GEOMETRY = TARGETS.with_name("vacation-shenzhen.json")
 SIZE = 475
+MIN_DISPLAY_ECHO_KM2 = 40
+ARROW_MINUTES = 60
+MAX_SCAN_AGE = timedelta(minutes=24)
 
 
 def fetch(url):
@@ -74,9 +78,31 @@ def decode(data):
     return decode_layers(data)[0]
 
 
+def inside_ring(lon, lat, ring):
+    inside = False
+    x0, y0 = ring[-1]
+    for x1, y1 in ring:
+        if (y0 > lat) != (y1 > lat) and lon < x0+(x1-x0)*(lat-y0)/(y1-y0):
+            inside = not inside
+        x0, y0 = x1, y1
+    return inside
+
+
+def mainland_stations():
+    geometry = json.loads(DISTRICT_GEOMETRY.read_text())
+    islands = [feature["geometry"]["coordinates"][index] for feature in geometry["features"]
+               for index in feature["properties"].get("offshorePolygons", ())]
+    stations = json.loads(TARGETS.read_text())["stations"]
+    return [station for station in stations if not any(
+        inside_ring(station["lon"], station["lat"], outer)
+        and not any(inside_ring(station["lon"], station["lat"], ring) for ring in holes)
+        for outer, *holes in islands
+    )]
+
+
 def target_grid(box):
     w, s, e, n = box
-    points = json.loads(TARGETS.read_text())["stations"]
+    points = mainland_stations()
     xy = np.array([[(p["lon"]-w)/(e-w)*SIZE-.5, (n-p["lat"])/(n-s)*SIZE-.5] for p in points])
     return xy, np.array([p["district"] for p in points])
 
@@ -93,19 +119,24 @@ def motion_scores(mask, top, left, previous, minutes, km_pixel):
     return score, np.array([left-x0, top-y0])
 
 
-def motion(mask, top, left, previous, minutes, km_pixel):
+def motion_match(mask, top, left, previous, minutes, km_pixel, *, minimum=.58):
     scores, origin = motion_scores(mask, top, left, previous, minutes, km_pixel)
     peak = scores.max()
-    if peak < .58:
+    if peak < minimum:
         return None
     # A growing cell or long straight band can have multiple nearly equal
     # peaks. Avoid inventing movement along a direction with weak evidence.
-    y, x = np.nonzero(scores >= max(.58, peak-.005))
+    y, x = np.nonzero(scores >= max(minimum, peak-.005))
     shifts = origin - np.column_stack((x, y))
     shift = shifts[np.argmin(np.sum(shifts**2, axis=1))]
     if np.linalg.norm(shift)*km_pixel*60/minutes > 100:
         return None
-    return shift / minutes
+    return shift / minutes, float(peak)
+
+
+def motion(mask, top, left, previous, minutes, km_pixel):
+    match = motion_match(mask, top, left, previous, minutes, km_pixel)
+    return match[0] if match is not None else None
 
 
 def coherent_motion(mask, top, left, history, km_pixel):
@@ -259,7 +290,7 @@ def oriented_box(top, left, mask, pad=2):
 
 
 def outline_sections(top, left, mask, km_pixel, depth=0):
-    """Keep the displayed envelopes local, including dense continuous bands."""
+    """Find local footprints for estimating motion within dense bands."""
     area, outline = oriented_box(top, left, mask)
     axes = outline[1:3]-outline[:2]
     sides = np.linalg.norm(axes, axis=1)
@@ -298,6 +329,178 @@ def outline_sections(top, left, mask, km_pixel, depth=0):
     else:
         for piece in best[1]:
             yield from outline_sections(*piece, km_pixel, depth+1)
+
+
+def band_outline(points, km_pixel):
+    """Keep a rotated rectangle unless a bend leaves substantial empty space."""
+    top, left, mask = section_mask(points)
+    area, box = oriented_box(top, left, mask)
+    edges = box[1:3]-box[:2]
+    axis = edges[np.linalg.norm(edges, axis=1).argmax()]
+    axis /= np.linalg.norm(axis)
+    axes = np.column_stack((axis, [-axis[1], axis[0]]))
+    along, across = ((points+.5) @ axes).T
+    slices = np.floor((along-along.min())*km_pixel/12).astype(int)
+    sections = [slices == identifier for identifier in np.unique(slices)]
+    samples = np.r_[along.min()-2, [along[part].mean() for part in sections], along.max()+2]
+
+    def side(extreme, outward):
+        edge = np.array([extreme(across[part]) for part in sections])
+        edge = np.r_[edge[0], edge, edge[-1]]
+        vertices = [0, len(samples)-1]
+        # Retain at most two major changes in direction on either side.
+        while len(vertices) < 4:
+            deviation = abs(edge-np.interp(samples, samples[vertices], edge[vertices]))
+            peak = deviation.argmax()
+            if deviation[peak]*km_pixel < 8:
+                break
+            vertices = sorted([*vertices, peak])
+        x, y = samples[vertices], edge[vertices]
+        # Keep the envelope outside the echo even where smaller bends were removed.
+        padding = max(0., (outward*(across-np.interp(along, x, y))).max())+1.5
+        return np.column_stack((x, y+outward*padding))
+
+    outline = np.vstack((side(np.min, -1), side(np.max, 1)[::-1]))
+    next_vertex = np.roll(outline, -1, axis=0)
+    outline_area = abs((outline[:,0]*next_vertex[:,1]-outline[:,1]*next_vertex[:,0]).sum())/2
+    return outline @ axes.T if outline_area < .85*area else box
+
+
+def combine_echo_sections(sections, km_pixel):
+    """Rejoin nearby display cuts only when their motion is compatible."""
+    points, motions = [], []
+    for (top, left, mask, _), entry in sections:
+        y, x = np.nonzero(mask)
+        points.append(np.column_stack((x+left, y+top)))
+        motions.append(np.array([entry["vx"], entry["vy"]])*km_pixel*60)
+    trees = [spatial.cKDTree(part) for part in points]
+
+    def compatible(first, second):
+        a, b = motions[first], motions[second]
+        speed_a, speed_b = np.linalg.norm(a), np.linalg.norm(b)
+        known_a, known_b = (sections[i][1]["speed"] is not None for i in (first, second))
+        if not (known_a and known_b):
+            return not known_a and not known_b
+        if min(speed_a, speed_b) < 8:
+            return max(speed_a, speed_b) < 8
+        return (abs(speed_a-speed_b) <= 15
+                and a @ b >= math.cos(math.radians(25))*speed_a*speed_b)
+
+    neighbors = []
+    groups = {i: [i] for i in range(len(sections))}
+    owners = list(groups)
+    for first, tree in enumerate(trees):
+        for second in range(first+1, len(points)):
+            if compatible(first, second):
+                gap = tree.query(points[second])[0].min()*km_pixel
+                if gap <= 12:
+                    neighbors.append((gap, first, second))
+    for _, first, second in sorted(neighbors):
+        a, b = owners[first], owners[second]
+        if a == b or not all(compatible(i, j) for i in groups[a] for j in groups[b]):
+            continue
+        members = groups[a]+groups[b]
+        merged = np.concatenate([points[i] for i in members])
+        # Axis-aligned diagonals overstate the span of tilted bands.
+        if np.linalg.norm(np.ptp(merged, axis=0))*km_pixel > 210:
+            _, envelope = oriented_box(*section_mask(merged), pad=0)
+            if np.linalg.norm(envelope[1:3]-envelope[:2], axis=1).max()*km_pixel > 210:
+                continue
+        groups[a] = members
+        for i in groups.pop(b):
+            owners[i] = a
+
+    for members in groups.values():
+        if len(members) == 1:
+            yield sections[members[0]]
+            continue
+        merged = np.concatenate([points[i] for i in members])
+        top, left, mask = section_mask(merged)
+        # Label a measured motion representative of the merged echo area. Retain
+        # the advancing front when there is evidence of forward propagation.
+        mean = np.average([motions[i] for i in members], axis=0, weights=[len(points[i]) for i in members])
+        best = min(members, key=lambda i: (not sections[i][1]["forward_propagation"],
+                   np.linalg.norm(motions[i]-mean), sections[i][1]["approximate"],
+                   not sections[i][1]["direction_reliable"]))
+        yield (top, left, mask, band_outline(merged, km_pixel)), sections[best][1]
+
+
+def clip_echo_outline(outline, normal, limit):
+    distances = outline @ normal - limit
+    inside = distances <= 0
+    if inside.all():
+        return outline
+    next_inside = np.roll(inside, -1)
+    if np.count_nonzero(inside != next_inside) != 2:
+        return None
+    clipped = []
+    for i, point in enumerate(outline):
+        if inside[i]:
+            clipped.append(point)
+        if inside[i] != next_inside[i]:
+            j = (i+1) % len(outline)
+            clipped.append(point + (outline[j]-point)*distances[i]/(distances[i]-distances[j]))
+    return np.asarray(clipped) if 3 <= len(clipped) <= 8 else None
+
+
+def separate_display_outlines(regions, view):
+    """Trim overlapping envelopes while retaining at least 97% of each echo."""
+    left, top, width, height = view
+    origin = np.array([left, top])
+
+    def rasterize(outline):
+        canvas = Image.new("1", (width, height))
+        ImageDraw.Draw(canvas).polygon(list(map(tuple, outline-origin)), fill=1)
+        return np.asarray(canvas)
+
+    outlines = [np.asarray(track["outline"]) for track, _ in regions]
+    rasters = [rasterize(outline) for outline in outlines]
+    retained = [np.ones(len(points), dtype=bool) for _, points in regions]
+    pairs = sorted(((np.count_nonzero(a & b), i, j) for i, a in enumerate(rasters)
+                    for j, b in enumerate(rasters) if j > i), reverse=True)
+    # A second pass can trim a different corner after a neighboring cut exposes it.
+    for initial_overlap, i, j in pairs+pairs:
+        if initial_overlap < 4:
+            continue
+        overlap = np.count_nonzero(rasters[i] & rasters[j])
+        if overlap < 4:
+            continue
+        first, second = regions[i][1], regions[j][1]
+        direction = second.mean(axis=0)-first.mean(axis=0)
+        edges = np.concatenate([np.roll(outlines[k], -1, axis=0)-outlines[k] for k in (i,j)])
+        normals = np.vstack((direction, edges[:, [1,0]]*[-1,1]))
+        angles = np.unique(np.round(np.arctan2(normals[:,1], normals[:,0]) % math.pi, 3))
+        best = overlap, 0
+        chosen = None
+        for angle in angles:
+            axis = np.array([math.cos(angle), math.sin(angle)])
+            if axis @ direction < 0:
+                axis = -axis
+            a, b = first @ axis, second @ axis
+            for tail in (0, .015, .03):
+                upper, lower = np.quantile(a[retained[i]], 1-tail)+.8, np.quantile(b[retained[j]], tail)-.8
+                if upper < lower:
+                    middle = (upper+lower)/2
+                    upper, lower = middle-1, middle+1
+                keep_i = retained[i] & (a <= upper)
+                keep_j = retained[j] & (b >= lower)
+                if min(keep_i.mean(), keep_j.mean()) < .97:
+                    continue
+                clipped_i = clip_echo_outline(outlines[i], axis, upper)
+                clipped_j = clip_echo_outline(outlines[j], -axis, -lower)
+                if clipped_i is None or clipped_j is None:
+                    continue
+                mask_i, mask_j = rasterize(clipped_i), rasterize(clipped_j)
+                score = np.count_nonzero(mask_i & mask_j), -keep_i.mean()-keep_j.mean()
+                if score[0] < overlap and score < best:
+                    best = score
+                    chosen = clipped_i, clipped_j, mask_i, mask_j, keep_i, keep_j
+                if score[0] == 0 and tail == 0:
+                    break
+        if chosen:
+            outlines[i], outlines[j], rasters[i], rasters[j], retained[i], retained[j] = chosen
+    for (track, _), outline in zip(regions, outlines):
+        track["outline"] = outline.round(2).tolist()
 
 
 def leading_edge_motion(top, left, mask, history, km_pixel):
@@ -397,67 +600,158 @@ def verified_motion(top, left, mask, history, km_pixel):
     return np.median(vectors[agreement[best]], axis=0)
 
 
-def map_tracks(vectors, core_vectors, grouping, km_pixel, history):
-    """Show one motion and envelope per system, keeping isolated arrows."""
+def supports_system_motion(top, left, mask, history, velocity, km_pixel):
+    """Check a section against its system's motion, persistence and reverse motion."""
+    y, x = np.nonzero(mask)
+    if len(x)*km_pixel**2 < 24:
+        return False
+    x, y = x+left, y+top
+    supported = []
+    for lag, grid in history.items():
+        if not 6 <= lag <= 30:
+            continue
+        dx, dy = np.rint(velocity*lag).astype(int)
+        offsets = ((dx, dy), (0, 0), (-dx, -dy))
+        coverage = []
+        for shift_x, shift_y in offsets:
+            px, py = x-shift_x, y-shift_y
+            inside = (px >= 0) & (py >= 0) & (px < grid.shape[1]) & (py < grid.shape[0])
+            coverage.append(np.count_nonzero(grid[py[inside], px[inside]])/len(x))
+        matched, stationary, reverse = coverage
+        if matched >= .55 and matched - max(stationary, reverse) >= .05:
+            supported.append(lag)
+    return len(supported) >= 3 and min(supported) <= 12 and max(supported) >= 18
+
+
+def displayable_echo(top, left, mask, km_pixel, view, velocity):
+    if mask.sum()*km_pixel**2 < MIN_DISPLAY_ECHO_KM2:
+        return False
+    if view is None:
+        return True
+    west, north, width, height = view
+    east, south = west+width, north+height
+    y, x = np.nonzero(mask)
+    x, y = x+left+.5, y+top+.5
+    if not ((x >= west) & (x < east) & (y >= north) & (y < south)).any():
+        return False
+    vx, vy = velocity
+    # Suppress an edge-straddling echo if most of it will be outside during
+    # the first half of the plotted hour and it is moving away through that edge.
+    outward = np.zeros(len(x), dtype=bool)
+    for distances, speed in ((west-x, -vx), (x-east, vx), (north-y, -vy), (y-south, vy)):
+        if speed > 0 and (distances > 0).any():
+            outward |= distances + speed*(ARROW_MINUTES/2) > 0
+    return outward.mean() <= .5
+
+
+def tentative_motion(matches, km_pixel, system_motion):
+    if not matches:
+        return system_motion
+    recent = matches[0][0]
+    matching = [candidate for candidate, _ in matches
+                if np.linalg.norm(candidate-recent)*km_pixel*60 <= 18]
+    if len(matching) >= 2:
+        return np.median(matching, axis=0)
+    return system_motion if system_motion is not None else recent
+
+
+def reliable_heading(velocity, matches, km_pixel):
+    """Confirm a heading in multiple strong recent matches, independently of speed agreement."""
+    if velocity is None or np.linalg.norm(velocity)*km_pixel*60 < 8:
+        return False
+    directions = [vector/np.linalg.norm(vector) for vector, score in matches
+                  if score >= .58 and np.linalg.norm(vector)*km_pixel*60 >= 8]
+    forward = velocity/np.linalg.norm(velocity)
+    return len(directions) >= 2 and all(vector @ forward >= math.cos(math.radians(25)) for vector in directions)
+
+
+def map_tracks(vectors, core_vectors, grouping, km_pixel, history, view=None):
+    """Annotate qualifying echo footprints, including tentative or unresolved motion."""
     labels, systems = grouping
     separate = {"vectors": [], "core_vectors": [], "system_vectors": []}
-    members = {}
-    isolated_motion = {}
-    for key, tracks in (("vectors", vectors), ("core_vectors", core_vectors)):
-        for track in tracks:
-            y, x = track["anchor"]
-            identifier = labels[y, x]
-            if identifier in systems:
-                members.setdefault(identifier, []).append((key, track))
-            else:
-                if not identifier:
-                    continue
-                if identifier not in isolated_motion:
-                    yy, xx = np.nonzero(labels == identifier)
-                    isolated = section_mask(np.column_stack((xx, yy)))
-                    isolated_motion[identifier] = verified_motion(*isolated, history, km_pixel)
-                velocity = isolated_motion[identifier]
-                if velocity is None:
-                    continue
-                entry = {k: v for k, v in track.items() if k != "anchor"}
-                entry.update(vx=float(velocity[0]), vy=float(velocity[1]),
-                             speed=round(float(np.linalg.norm(velocity))*km_pixel*60, 1))
-                separate[key].append(entry)
-    for identifier, group in members.items():
+    core_anchors = [track["anchor"] for track in core_vectors]
+    track_types = {labels[tuple(track["anchor"])]: track["type"] for track in vectors}
+    soft_history = None
+    outlined = []
+
+    def estimate(top, left, section, velocity, system_velocity, approximate=False):
+        uncertain = velocity is None
+        direction_reliable = not (uncertain or approximate)
+        if not direction_reliable:
+            matches = [match for lag in (6, 12, 18) if lag in history
+                       if (match := motion_match(section, top, left, history[lag], lag,
+                                                 km_pixel, minimum=.45)) is not None]
+            if uncertain:
+                velocity = tentative_motion(matches, km_pixel, system_velocity)
+            direction_reliable = reliable_heading(velocity, matches, km_pixel)
+        direction = (0., 0.) if velocity is None else velocity
+        if not displayable_echo(top, left, section, km_pixel, view, direction):
+            return None
+        return {"vx": float(direction[0]), "vy": float(direction[1]),
+                "speed": None if velocity is None else round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
+                "approximate": approximate or uncertain, "uncertain": uncertain,
+                "direction_reliable": direction_reliable}
+
+    for identifier, slices in enumerate(ndimage.find_objects(labels), 1):
+        if slices is None:
+            continue
+        rows, cols = slices
+        local_mask = labels[slices] == identifier
+        if not displayable_echo(rows.start, cols.start, local_mask, km_pixel, view, (0., 0.)):
+            continue
+        if identifier not in systems:
+            top, left = rows.start, cols.start
+            entry = estimate(top, left, local_mask, verified_motion(top, left, local_mask, history, km_pixel), None)
+            if entry is not None:
+                cy, cx = ndimage.center_of_mass(local_mask)
+                separate["vectors"].append(dict(entry, type=track_types.get(identifier, "单体回波"),
+                    x=round(left+cx+.5, 2), y=round(top+cy+.5, 2),
+                    footprint=[left, top, local_mask.shape[1], local_mask.shape[0]]))
+            continue
         top, left, mask, kind, cells = systems[identifier]
-        sections = list(outline_sections(top, left, mask, km_pixel))
+        sections = [part for part in outline_sections(top, left, mask, km_pixel)
+                    if displayable_echo(*part[:3], km_pixel, view, (0., 0.))]
+        if not sections:
+            continue
         front = leading_edge_motion(top, left, mask, history, km_pixel) if kind == "线状回波系统" else None
+        system_velocity = verified_motion(top, left, mask, history, km_pixel) if len(sections) > 1 else None
+        if system_velocity is not None and soft_history is None:
+            # A one-pixel tolerance allows an echo to change shape at a display cut.
+            soft_history = {lag: ndimage.maximum_filter(grid, size=3) for lag, grid in history.items() if 6 <= lag <= 30}
         front_section = min(range(len(sections)), key=lambda i: np.linalg.norm(
             sections[i][3].mean(axis=0)-front[1])) if front else None
+        motion_sections = []
         for index, (top, left, section, outline) in enumerate(sections):
-            height, width = section.shape
-            near = []
-            for key, track in group:
-                y, x = track["anchor"]
-                if 0 <= y-top < height and 0 <= x-left < width and section[y-top, x-left]:
-                    near.append((key, track))
             if index == front_section:
                 velocity = front[0]
             else:
                 velocity = verified_motion(top, left, section, history, km_pixel)
-            if velocity is None:
-                # An outline is still useful when scan matching cannot resolve motion.
-                velocity = np.zeros(2)
-            x, y = outline.mean(axis=0)
-            separate["system_vectors"].append({
-                "x": round(float(x), 2), "y": round(float(y), 2),
-                "vx": float(velocity[0]), "vy": float(velocity[1]),
-                "speed": round(float(np.linalg.norm(velocity))*km_pixel*60, 1),
+            approximate = (velocity is None and system_velocity is not None
+                           and supports_system_motion(top, left, section, soft_history, system_velocity, km_pixel))
+            if approximate:
+                velocity = system_velocity
+            entry = estimate(top, left, section, velocity, system_velocity, approximate)
+            if entry is not None:
+                entry["forward_propagation"] = index == front_section
+                motion_sections.append(((top, left, section, outline), entry))
+        for (top, left, section, outline), entry in combine_echo_sections(motion_sections, km_pixel):
+            height, width = section.shape
+            y, x = ndimage.center_of_mass(section)
+            track = {
+                **entry,
+                "x": round(left+x+.5, 2), "y": round(top+y+.5, 2),
                 "type": kind, "cells": cells,
-                "forward_propagation": index == front_section,
                 "box": [left, top, width, height],
                 "outline": outline.round(2).tolist(),
-                "strong": any(key == "core_vectors" for key, _ in near),
-            })
+                "strong": any(0 <= yy-top < height and 0 <= xx-left < width and section[yy-top, xx-left]
+                              for yy, xx in core_anchors),
+            }
+            separate["system_vectors"].append(track)
+            rows, cols = np.nonzero(section)
+            outlined.append((track, np.column_stack((cols+left+.5, rows+top+.5))))
+    if len(outlined) > 1:
+        separate_display_outlines(outlined, view or (0, 0, labels.shape[1], labels.shape[0]))
     return separate
-
-
-ARROW_MINUTES = 60
 
 
 def arrow_path(track):
@@ -472,13 +766,13 @@ def arrow_path(track):
         left, top, width, height = track["footprint"]
         outline = [[left, top], [left+width, top], [left+width, top+height], [left, top+height]]
     outline = np.asarray(outline)
-    # Restrict the ray to the interior side of each clockwise screen edge.
     edges = np.roll(outline, -1, axis=0) - outline
-    normals = edges[:, [1, 0]] * [1, -1]
-    rate = normals @ forward
-    exit_edges = rate > 1e-8
-    edge_distance = ((outline-center)*normals).sum(axis=1)[exit_edges]/rate[exit_edges]
-    start = center + (max(0., edge_distance.min())+4)*forward
+    normal = np.array([-forward[1], forward[0]])
+    offsets = (outline-center) @ normal
+    crossings = (offsets <= 0) != (np.roll(offsets, -1) <= 0)
+    intersections = outline[crossings] - edges[crossings]*(offsets[crossings]/(edges[crossings] @ normal))[:, None]
+    exit_distance = max(0., ((intersections-center) @ forward).max(initial=0.))
+    start = center + (exit_distance+4)*forward
     return np.r_[start, start+ARROW_MINUTES*velocity].round(2).tolist()
 
 
@@ -591,12 +885,27 @@ def growth_rate(mask, top, left, history, velocity, km_pixel):
     return min(recent, previous)/12
 
 
+def motion_bearing(vector):
+    """Convert motion in north-up radar pixels to a clockwise compass bearing."""
+    return round(math.degrees(math.atan2(vector[0], -vector[1]))) % 360
+
+
+def district_arrival_samples(first_hits, indices, times):
+    """Accept evidence at representative points shared by multiple scenarios."""
+    onsets = first_hits[:, indices]
+    missing = len(times)
+    supported = (onsets < missing).sum(axis=0) >= math.ceil(len(first_hits)/2)
+    earliest = np.min(onsets, axis=1, where=supported[None, :], initial=missing)
+    return times[earliest[earliest < missing]]
+
+
 def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, *, grouping=None):
     history = dict(zip(minutes, grids[:-1]))
     current = ndimage.maximum_filter(grids[-1], size=3)
-    px, py = np.rint(points).astype(int).T
-    wet = set(districts[current[py, px]])
+    target_x, target_y = np.rint(points).astype(int).T
+    wet = set(districts[current[target_y, target_x]])
     arrivals = {}
+    covering_motion = {}
     tracks = 0
     dry_indices = {d: np.flatnonzero(districts == d) for d in sorted(set(districts)-wet)}
     sample_times = np.arange(0, 124, 3)
@@ -667,6 +976,14 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
                 "type": kind, "speed": round(speed*km_pixel*60, 1),
                 "footprint": [left, top, mask.shape[1], mask.shape[0]],
                 "anchor": (top+seed_y, left+seed_x)})
+            if wet and speed*km_pixel*60 >= 8:
+                # One pixel of tolerance, as for the observed district coverage.
+                nearby = ndimage.maximum_filter(np.pad(mask, 1), size=3)
+                x, y = target_x-left+1, target_y-top+1
+                inside = (x >= 0) & (y >= 0) & (x < nearby.shape[1]) & (y < nearby.shape[0])
+                covered = districts[inside][nearby[y[inside], x[inside]]]
+                for district in set(covered):
+                    covering_motion.setdefault(district, []).append(velocity/speed)
         # Trace each target backwards into the latest echo footprint. Require
         # hits on multiple consecutive steps and agreement under motion perturbations.
         times = sample_times[sample_times <= horizon]
@@ -681,7 +998,7 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
             scenarios = [velocity, *vectors, .85*velocity, 1.15*velocity]
         if turn:
             scenarios = [velocity*k for k in (.85, 1., 1.15) for _ in range(3)]
-        district_hits = {d: [] for d in dry_indices}
+        first_hits = []
         # The low-coherence ends of bands can travel a long way along the
         # line. Narrow their forecast sooner than an individual cell's.
         support_after = 60 if single_echo and max(mask.shape)*km_pixel < 55 else 45
@@ -714,11 +1031,10 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
             # point after publication. Ignore only coverage that has passed.
             persistent[times[:-1] < age+1] = False
             first = np.where(persistent.any(axis=0), persistent.argmax(axis=0), len(times))
-            for district, idx in dry_indices.items():
-                onset = first[idx].min()
-                if onset < len(times):
-                    district_hits[district].append(times[onset])
-        for district, hits in district_hits.items():
+            first_hits.append(first)
+        first_hits = np.asarray(first_hits)
+        for district, indices in dry_indices.items():
+            hits = district_arrival_samples(first_hits, indices, times)
             if len(hits) < len(scenarios)-1:
                 continue
             low, high = min(hits)-age, max(hits)-age
@@ -730,37 +1046,70 @@ def predict(grids, minutes, points, districts, km_pixel, age, diagnostics=None, 
             if district not in arrivals or candidate < arrivals[district]:
                 if diagnostics is not None:
                     diagnostics.setdefault("arrival_basis", {})[district] = kind
+                    directions = diagnostics.setdefault("arrival_motion", {})
+                    if speed*km_pixel*60 >= 8:
+                        angle = turn*min(36, min(hits))
+                        dx, dy = velocity
+                        directions[district] = motion_bearing((dx*math.cos(angle)-dy*math.sin(angle),
+                                                               dx*math.sin(angle)+dy*math.cos(angle)))
+                    else:
+                        directions.pop(district, None)
                 arrivals[district] = candidate
+    if diagnostics is not None:
+        for district, vectors in covering_motion.items():
+            mean = np.mean(vectors, axis=0)
+            if np.linalg.norm(mean) >= .80:
+                diagnostics.setdefault("covering_motion", {})[district] = motion_bearing(mean)
     return arrivals, tracks, sorted(wet)
 
 
-def load_scans(now):
+def load_scans(now, *, allow_archive=False):
     entries = south.frames_from_page(fetch(south.INDEX))
     if not entries:
         raise ValueError("ASCN radar index empty")
-    at = max(entries)
-    age = (now-at).total_seconds()/60
-    if not 0 <= age <= 24:
+    candidates = sorted((at for at in entries if at <= now and (allow_archive or now-at <= MAX_SCAN_AGE)),
+                        reverse=True)
+    if not candidates:
         raise ValueError("Radar sequence stale or future dated")
-    times = {m: at-timedelta(minutes=m) for m in (36, 30, 24, 18, 12, 6, 0)}
-    if any(times[m] not in entries for m in (36, 24, 12)):
-        raise ValueError("Incomplete ASCN radar history")
-    minutes = [m for m in times if m and times[m] in entries]
-    selected = [entries[times[m]] for m in [*minutes, 0]]
+
+    def download(at):
+        try:
+            data = fetch(entries[at])
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+                image.verify()
+            return data
+        except (OSError, ValueError, SyntaxError):
+            return None
+
+    required = (36, 24, 12, 0)
+    downloads = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        images = list(pool.map(fetch, selected))
-    return at, minutes, images, entries[at]
+        for at in candidates:
+            times = {lag: at-timedelta(minutes=lag) for lag in (36, 30, 24, 18, 12, 6, 0)}
+            if any(times[lag] not in entries for lag in required):
+                continue
+            selected = {lag: time for lag, time in times.items() if time in entries}
+            for time in selected.values():
+                if time not in downloads:
+                    downloads[time] = pool.submit(download, time)
+            images = {lag: downloads[time].result() for lag, time in selected.items()}
+            if any(images[lag] is None for lag in required):
+                continue
+            minutes = [lag for lag, data in images.items() if lag and data is not None]
+            return at, minutes, [images[lag] for lag in [*minutes, 0]], entries[at]
+    raise ValueError("华南雷达暂缺可用序列，外推需要起报帧及此前 12、24、36 分钟的雷达图")
 
 
-def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, origin=(0, 0)):
+def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, origin=(0, 0), *, view=None):
     details = {"coverage": contact_history(grids, points, districts)}
     arrivals, tracks, wet = predict(grids, minutes, points, districts, km_pixel, age, details)
     red_details = {}
     red_arrivals, _, red_wet = predict(red_grids, minutes, points, districts, km_pixel, age, red_details)
     # Display cuts must not introduce new forecast tracks or widen warnings.
     display_groups = echo_systems(grids[-1], km_pixel)
+    grid_view = None if view is None else (view[0]-origin[0], view[1]-origin[1], *view[2:])
     mapped = map_tracks(details.get("vectors", []), red_details.get("vectors", []), display_groups,
-                        km_pixel, dict(zip([*minutes, 0], grids)))
+                        km_pixel, dict(zip([*minutes, 0], grids)), grid_view)
     for layer in mapped.values():
         for track in layer:
             track["x"] += origin[0]
@@ -772,21 +1121,30 @@ def analyze_grids(grids, red_grids, minutes, points, districts, km_pixel, age, o
                 track["outline"] = (np.array(track["outline"])+origin).round(2).tolist()
             track["arrow"] = arrow_path(track)
     details.update(mapped)
+    district_motion = {
+        color: {"current": result.pop("covering_motion", {}), "forecast": result.pop("arrival_motion", {})}
+        for color, result in (("yellow", details), ("red", red_details))
+    }
     return {**details, "km_pixel": km_pixel, "arrow_minutes": ARROW_MINUTES,
             "red_arrivals": red_arrivals, "red_wet": red_wet,
+            "district_motion": district_motion,
             "districts": sorted(set(districts)), "frame_count": len(grids), "tracks": tracks,
             "wet_districts": wet}, arrivals
 
 
 def analyze_scans(now, at, minutes, images, image_url):
-    stations = json.loads(TARGETS.read_text())["stations"]
+    stations = mainland_stations()
     points = south.target_pixels([(s["lon"], s["lat"]) for s in stations])
     districts = np.array([s["district"] for s in stations])
     grids, red_grids = zip(*(south.decode_layers(img, core_colors=south.RED_PALETTE) for img in images))
     age = (now-at).total_seconds()/60
-    details, arrivals = analyze_grids(grids, red_grids, minutes, points, districts, south.KM_PIXEL, age, south.CROP[:2])
     view = south.display_view()
-    return {**details, "annotations": layout(details, view), "product": "ASCN", "image": image_url, "observed_at": at.astimezone(HKT).isoformat(),
+    details, arrivals = analyze_grids(grids, red_grids, minutes, points, districts, south.KM_PIXEL, age,
+                                      south.CROP[:2], view=view)
+    with Image.open(io.BytesIO(images[-1])) as image:
+        annotations = layout(details, view, echo_mask=south.visible_echo_mask(image, view))
+    return {**details, "annotations": annotations,
+            "product": "ASCN", "image": image_url, "observed_at": at.astimezone(HKT).isoformat(),
             "source_url": south.INDEX, "image_size": [south.IMAGE_WIDTH, south.IMAGE_HEIGHT],
             "image_view": view,
             "valid_until": (at+timedelta(minutes=30)).astimezone(HKT).isoformat()}, arrivals

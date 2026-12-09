@@ -62,6 +62,47 @@ class RadarTests(unittest.TestCase):
                                  ("罗湖区", True): "red", ("南山区", False): "yellow"})
         self.assertTrue(result["event_id"].endswith("|福田区|罗湖区"))
 
+    def test_district_motion_uses_covering_and_arriving_echoes_of_each_color(self):
+        yellow, red = [], []
+        for x in (28, 34, 40, 46):
+            grid = np.zeros((160, 160), dtype=bool)
+            grid[80:88, x:x+10] = True
+            yellow.append(grid)
+            core = np.zeros_like(grid)
+            core[82:87, x+3:x+8] = True
+            red.append(core)
+        points = np.array([[47, 84], [51, 84], [100, 84], [120, 20]])
+        districts = np.array(["黄波影响", "红波影响", "预计移入", "无回波"])
+        details, arrivals = radar.analyze_grids(yellow, red, [36, 24, 12], points, districts, 1, 0)
+        self.assertIn("预计移入", arrivals)
+        self.assertEqual(details["district_motion"], {
+            "yellow": {"current": {"黄波影响": 90, "红波影响": 90}, "forecast": {"预计移入": 90}},
+            "red": {"current": {"红波影响": 90}, "forecast": {"预计移入": 90}},
+        })
+
+    def test_local_map_displays_higher_severity_before_active_lower_severity(self):
+        from development.scripts.local_radar_nowcast import district_state
+
+        district = "南山区"
+        snapshot = {"districts":[district], "coverage":{district:"持续覆盖"},
+                    "red_arrivals":{district:[16,24,35]}}
+        self.assertEqual(district_state(snapshot, {}, district), ("red", "预计 16 分钟后\n受影响", True))
+        snapshot["red_arrivals"].clear()
+        self.assertEqual(district_state(snapshot, {district:[20,25,40]}, district), ("yellow", "影响中", False))
+        snapshot["red_wet"] = [district]
+        self.assertEqual(district_state(snapshot, {district:[20,25,40]}, district), ("red", "影响中", False))
+
+    def test_district_forecast_does_not_pool_unrelated_single_station_hits(self):
+        times = np.arange(12, 78, 3)
+        missing = len(times)
+        isolated = np.full((5, 5), missing)
+        np.fill_diagonal(isolated, 5)
+        self.assertEqual(radar.district_arrival_samples(isolated, np.arange(5), times).size, 0)
+        corroborated = isolated.copy()
+        corroborated[1:4, 0] = (4, 5, 6)
+        np.testing.assert_array_equal(
+            radar.district_arrival_samples(corroborated, np.arange(5), times), [27, 24, 27, 30])
+
     def test_prospective_scoring_and_missing_scans(self):
         from datetime import timedelta
         start = datetime(2026, 12, 6, 8, tzinfo=radar.HKT)
@@ -90,6 +131,77 @@ class RadarTests(unittest.TestCase):
                 with self.assertRaises((ValueError, KeyError)):
                     radar.run(now)
                 fetch.assert_called_once()
+
+    def test_scan_loader_uses_the_latest_complete_window_when_index_has_a_gap(self):
+        from datetime import timedelta
+        from io import BytesIO
+        from PIL import Image
+
+        latest = datetime(2026, 12, 9, 9, 18, tzinfo=radar.HKT)
+        now = latest+timedelta(minutes=14)
+        entries = {latest-timedelta(minutes=lag): str(lag) for lag in (0, 6, 18, 24, 30, 36, 42)}
+        png = BytesIO()
+        Image.new("RGB", (990, 959)).save(png, "PNG")
+        with (
+            patch.object(radar.south, "frames_from_page", return_value=entries),
+            patch.object(radar, "fetch", return_value=png.getvalue()) as fetch,
+        ):
+            at, minutes, images, url = radar.load_scans(now)
+        self.assertEqual(at, latest-timedelta(minutes=6))
+        self.assertEqual(minutes, [36, 30, 24, 18, 12])
+        self.assertEqual(len(images), 6)
+        self.assertEqual(url, "6")
+        self.assertNotIn("0", [call.args[0] for call in fetch.call_args_list])
+
+    def test_scan_loader_reuses_downloads_and_skips_unavailable_optional_frames(self):
+        from datetime import timedelta
+        from io import BytesIO
+        from urllib.error import HTTPError
+        from PIL import Image
+
+        latest = datetime(2026, 12, 9, 9, 18, tzinfo=radar.HKT)
+        entries = {latest-timedelta(minutes=lag): str(lag) for lag in range(0, 49, 6)}
+        png = BytesIO()
+        Image.new("RGB", (990, 959)).save(png, "PNG")
+
+        def fetch(url):
+            if url == "12":
+                raise HTTPError(url, 404, "Not Found", {}, None)
+            if url == "36":
+                return b"broken image"
+            return png.getvalue()
+
+        with (
+            patch.object(radar.south, "frames_from_page", return_value=entries),
+            patch.object(radar, "fetch", side_effect=fetch) as request,
+        ):
+            at, minutes, images, url = radar.load_scans(latest)
+        self.assertEqual(at, latest-timedelta(minutes=6))
+        self.assertEqual(minutes, [36, 24, 18, 12])
+        self.assertEqual(len(images), 5)
+        self.assertEqual(url, "6")
+        self.assertEqual([call.args[0] for call in request.call_args_list].count("12"), 1)
+
+    def test_archive_window_can_be_opened_in_local_preview(self):
+        from datetime import timedelta
+        from io import BytesIO
+        from PIL import Image
+
+        latest = datetime(2026, 12, 9, 9, 12, tzinfo=radar.HKT)
+        now = latest+timedelta(minutes=40)
+        entries = {latest-timedelta(minutes=lag): str(lag) for lag in (0, 12, 24, 36)}
+        png = BytesIO()
+        Image.new("RGB", (990, 959)).save(png, "PNG")
+        with (
+            patch.object(radar.south, "frames_from_page", return_value=entries),
+            patch.object(radar, "fetch", return_value=png.getvalue()),
+        ):
+            with self.assertRaises(ValueError):
+                radar.load_scans(now)
+            at, minutes, images, _ = radar.load_scans(now, allow_archive=True)
+        self.assertEqual(at, latest)
+        self.assertEqual(minutes, [36, 24, 12])
+        self.assertEqual(len(images), 4)
 
     def test_turning_and_local_band_patches(self):
         angles = np.arange(3) * .20
@@ -187,6 +299,7 @@ class RadarTests(unittest.TestCase):
             grids.append(grid)
         # Neither component alone meets the minimum area. The gap stays dry.
         grouping = radar.echo_systems(grids[-1], 1)
+        self.assertEqual(len(grouping[1]), 1)
         details = {}
         arrivals, tracks, _ = radar.predict(
             grids, [36, 24, 12], np.array([[43, 37], [43, 44]]),
@@ -198,10 +311,37 @@ class RadarTests(unittest.TestCase):
         mapped = radar.map_tracks(details["vectors"], details["vectors"], grouping, 1, history)
         self.assertEqual(mapped["vectors"], [])
         self.assertEqual(mapped["core_vectors"], [])
-        system, = mapped["system_vectors"]
-        self.assertEqual(system["cells"], 2)
-        self.assertEqual(system["box"], [33, 36, 5, 17])
-        self.assertTrue(system["strong"])
+        self.assertEqual(mapped["system_vectors"], [])
+
+    def test_display_uses_echo_area_and_rejects_outbound_edge_fragments(self):
+        view = (0, 0, 120, 120)
+        sparse = np.eye(25, dtype=bool)
+        dense = np.ones((20, 15), dtype=bool)
+        self.assertFalse(radar.displayable_echo(20, 20, sparse, 1, view, (0, 0)))
+        self.assertFalse(radar.displayable_echo(-13, 20, dense, 1, view, (0, -.3)))
+        self.assertTrue(radar.displayable_echo(-13, 20, dense, 1, view, (0, .3)))
+        self.assertFalse(radar.displayable_echo(-4, 20, dense, 1, view, (0, -.35)))
+        self.assertTrue(radar.displayable_echo(2, 20, dense, 1, view, (0, -.35)))
+        self.assertFalse(radar.displayable_echo(-22, 20, dense, 1, view, (0, .3)))
+
+    def test_mainland_station_selection_and_offshore_color(self):
+        import json
+        from development.scripts.local_radar_nowcast import draw_districts, COLORS
+
+        mainland = {"district": "南山区", "lon": 113.9343, "lat": 22.4944}
+        island = {"district": "南山区", "lon": 113.8058, "lat": 22.409}
+        source = Mock()
+        source.read_text.return_value = json.dumps({"stations": [mainland, island]})
+        with patch.object(radar, "TARGETS", source):
+            self.assertEqual(radar.mainland_stations(), [mainland])
+        snapshot = {"districts": ["南山区"], "red_wet": [], "red_arrivals": {},
+                    "wet_districts": [], "coverage": {}}
+        side = 574
+        image = draw_districts(snapshot, {"南山区": [12, 24, 28]}, side)
+        for station, color in ((mainland, "yellow"), (island, "clear")):
+            x = round(8+(station["lon"]-113.73)*580*side/550)
+            y = round((81+(22.88-station["lat"])*630)*side/550)
+            self.assertEqual(image.getpixel((x,y)), tuple(bytes.fromhex(COLORS[color][1:])))
 
     def test_parallel_systems_are_separate_and_long_band_is_boxed(self):
         grid = np.zeros((150, 150), dtype=bool)
@@ -256,6 +396,52 @@ class RadarTests(unittest.TestCase):
             lengths = np.linalg.norm(np.roll(outline, -1, axis=0)-outline, axis=1)
             self.assertLessEqual(lengths.max()*1.36, 120)
 
+    def test_close_parts_of_one_band_share_an_outline_without_merging_opposed_motion(self):
+        def part(top, left, vx):
+            mask = np.ones((14, 20), dtype=bool)
+            _, outline = radar.oriented_box(top, left, mask)
+            return (top, left, mask, outline), {
+                "vx":vx, "vy":-.15, "speed":abs(vx)*60, "forward_propagation":False,
+                "direction_reliable":True, "approximate":False,
+            }
+
+        parts = [part(30, 10, .5), part(36, 31, .53), part(46, 51, .5),
+                 part(57, 71, -.5), part(60, 109, .5)]
+        groups = list(radar.combine_echo_sections(parts, 1))
+        self.assertEqual(len(groups), 3)
+        (top, left, mask, outline), motion = groups[0]
+        self.assertEqual((top, left, mask.sum()), (30, 10, 840))
+        self.assertLessEqual(len(outline), 8)
+        _, enclosing = radar.oriented_box(top, left, mask)
+        coordinates = np.roll(outline, -1, axis=0)
+        area = abs((outline[:,0]*coordinates[:,1]-outline[:,1]*coordinates[:,0]).sum())/2
+        self.assertLessEqual(area, np.linalg.norm(enclosing[1]-enclosing[0])*np.linalg.norm(enclosing[2]-enclosing[1])+1e-7)
+        self.assertGreater(motion["vx"], 0)
+        self.assertLess(groups[1][1]["vx"], 0)
+
+    def test_overlapping_tilted_envelopes_are_trimmed_between_distinct_echoes(self):
+        from PIL import Image, ImageDraw
+
+        x = np.arange(20, 80)
+        first = np.column_stack((np.repeat(x, 4), np.repeat(x//2+15, 4)+np.tile(np.arange(4), len(x))))
+        regions = []
+        for points in (first, first+[0, 7]):
+            _, outline = radar.oriented_box(*radar.section_mask(points), pad=5)
+            regions.append(({"outline":outline.tolist()}, points+.5))
+
+        def mask(track):
+            image = Image.new("1", (100, 100))
+            ImageDraw.Draw(image).polygon(list(map(tuple, track["outline"])), fill=1)
+            return np.asarray(image)
+
+        self.assertTrue((mask(regions[0][0]) & mask(regions[1][0])).any())
+        radar.separate_display_outlines(regions, (0,0,100,100))
+        self.assertFalse((mask(regions[0][0]) & mask(regions[1][0])).any())
+        for track, points in regions:
+            px, py = points.astype(int).T
+            self.assertGreaterEqual(mask(track)[py,px].mean(), .97)
+            self.assertLessEqual(len(track["outline"]), 8)
+
     def test_training_front_is_distinguished_from_rigid_translation(self):
         def scans(training):
             history = {}
@@ -295,6 +481,25 @@ class RadarTests(unittest.TestCase):
         velocity = radar.verified_motion(60, 100, mask, isolated_bad_match, 1)
         np.testing.assert_allclose(velocity, [.5, -.5], atol=.12)
 
+    def test_rainband_motion_requires_support_in_the_section_itself(self):
+        from scipy import ndimage
+
+        top, left = 28, 40
+        mask = np.ones((8, 9), dtype=bool)
+        velocity = np.array([.6, -.4])
+        shifted, stationary = {}, {}
+        for lag in (6, 12, 18, 24, 30):
+            dx, dy = np.rint(velocity*lag).astype(int)
+            frame = np.zeros((100, 100), dtype=bool)
+            frame[top-dy:top-dy+8, left-dx:left-dx+9] = mask
+            shifted[lag] = ndimage.maximum_filter(frame, size=3)
+            fixed = np.zeros_like(frame)
+            fixed[top:top+8, left:left+9] = mask
+            stationary[lag] = ndimage.maximum_filter(fixed, size=3)
+        self.assertTrue(radar.supports_system_motion(top, left, mask, shifted, velocity, 1))
+        self.assertFalse(radar.supports_system_motion(top, left, mask, stationary, velocity, 1))
+        self.assertFalse(radar.supports_system_motion(top, left, mask, shifted, -velocity, 1))
+
     def test_corner_annotations_keep_speed_next_to_unobstructed_one_hour_arrows(self):
         from auto_update.utils import radar_overlay
 
@@ -308,18 +513,142 @@ class RadarTests(unittest.TestCase):
         self.assertGreaterEqual(len(annotations), 2)
         self.assertEqual(annotations[0]["speed"], "44 km/h")
         self.assertIsNotNone(annotations[0]["connector"])
-        occupied = []
+        labels, lines = [], []
         for annotation in annotations:
             x1,y1,x2,y2 = annotation["arrow"]
             self.assertAlmostEqual(x2-x1, 19)
             self.assertAlmostEqual(y2-y1, -27)
-            occupied.append(radar_overlay.bounds([(x1,y1),(x2,y2)], 5))
+            bounds = radar_overlay.bounds([(x1,y1),(x2,y2)], 5)
+            self.assertTrue(radar_overlay.contains((2,2,118,118), bounds))
+            lines.append((annotation["arrow"], 3))
+            if annotation["connector"]:
+                lines.append((annotation["connector"], 1))
             x,y = annotation["label"]
             half = len(annotation["speed"])*2.4+2
-            occupied.append((x-half,y-7,x+half,y+7))
-        for index, box in enumerate(occupied):
+            labels.append((x-half,y-7,x+half,y+7))
+        for index, box in enumerate(labels):
             self.assertTrue(radar_overlay.contains((2,2,118,118), box))
-            self.assertFalse(any(radar_overlay.overlaps(box, other) for other in occupied[:index]))
+            self.assertFalse(any(radar_overlay.overlaps(box, other) for other in labels[:index]))
+            self.assertFalse(any(radar_overlay.segment_hits_box(line, box, pad) for line, pad in lines))
+        arrows = [a["arrow"] for a in annotations]
+        for index, arrow in enumerate(arrows):
+            self.assertFalse(any(radar_overlay.segments_touch(arrow, other, 6) for other in arrows[:index]))
+
+    def test_parallel_arrows_fit_without_moving_them_out_of_place(self):
+        from auto_update.utils import radar_overlay
+
+        tracks = [{"arrow":[32,90,62,40], "speed":45},
+                  {"arrow":[47,90,77,40], "speed":46, "approximate":True}]
+        annotations = radar_overlay.layout({"arrow_minutes":60, "system_vectors":tracks}, (0,0,130,130))
+        self.assertEqual([a["arrow"] for a in annotations], [t["arrow"] for t in tracks])
+        self.assertEqual([a["speed"] for a in annotations], ["45 km/h", "≈46 km/h"])
+        self.assertEqual([a["uncertain"] for a in annotations], [False, True])
+        for own, other in (annotations, annotations[::-1]):
+            own_distance = radar_overlay.distance_to_segment(own["label"], own["arrow"])
+            self.assertGreaterEqual(radar_overlay.distance_to_segment(own["label"], other["arrow"]), own_distance+5)
+
+    def test_arrow_moves_clear_of_neighboring_echo_and_keeps_its_label(self):
+        from auto_update.utils import radar_overlay
+
+        tracks = [
+            {"outline":[[18,35],[45,35],[45,51],[18,51]], "arrow":[49,43,85,43], "speed":39},
+            {"outline":[[59,32],[91,32],[91,54],[59,54]], "arrow":[95,43,124,43], "speed":31},
+        ]
+        result = radar_overlay.layout({"arrow_minutes":60, "system_vectors":tracks}, (0,0,140,120))
+        first, second = result
+        self.assertEqual(first["arrow"][2]-first["arrow"][0], 36)
+        self.assertIsNotNone(first["connector"])
+        other = tracks[1]["outline"]
+        self.assertFalse(radar_overlay.crosses_outline(first["arrow"], other, radar_overlay.bounds(other)))
+        own_distance = radar_overlay.distance_to_segment(first["label"],first["arrow"])
+        self.assertGreaterEqual(radar_overlay.distance_to_segment(first["label"],second["arrow"]),own_distance+5)
+
+    def test_sparse_scan_history_includes_weak_and_unresolved_echoes(self):
+        latest = np.zeros((120,120), dtype=bool)
+        latest[35:43,40:48] = True
+        recent = np.zeros_like(latest)
+        recent[35:43,37:45] = True
+        grouping = radar.echo_systems(latest, 1)
+        vectors, = radar.map_tracks([], [], grouping, 1, {6:recent,0:latest})["vectors"]
+        self.assertEqual((vectors["vx"],vectors["vy"],vectors["speed"]), (.5,0.,30.))
+        self.assertTrue(vectors["uncertain"])
+        self.assertFalse(vectors["direction_reliable"])
+        older = np.zeros_like(latest)
+        older[35:43,28:36] = True
+        label, = radar.map_tracks([], [], grouping, 1, {6:recent,12:older,0:latest})["vectors"]
+        self.assertTrue(label["approximate"])
+        self.assertTrue(label["direction_reliable"])
+        vectors, = radar.map_tracks([], [], grouping, 1, {6:np.zeros_like(latest),0:latest})["vectors"]
+        self.assertIsNone(vectors["speed"])
+
+    def test_too_long_arrow_and_unresolved_motion_stay_inline(self):
+        from auto_update.utils.radar_overlay import bounds, contains, layout
+
+        tracks = [
+            {"x":70, "y":70, "footprint":[48,58,20,20], "arrow":[75,70,175,45],
+             "speed":55, "approximate":True},
+            {"x":48, "y":80, "footprint":[35,70,20,20], "arrow":None, "speed":None, "uncertain":True},
+            {"x":22, "y":10, "footprint":[9,4,23,12], "arrow":None, "speed":0},
+        ]
+        labels = layout({"arrow_minutes":60, "vectors":tracks}, (0,0,100,100))
+        by_text = {annotation["speed"]: annotation for annotation in labels}
+        speed = by_text["≈55 km/h"]
+        self.assertTrue(speed["uncertain"])
+        self.assertTrue(speed["direction_only"])
+        x1,y1,x2,y2 = speed["arrow"]
+        self.assertGreater(x2, x1)
+        self.assertAlmostEqual((y2-y1)/(x2-x1), -.25)
+        self.assertTrue(contains((2,2,98,98),bounds(((x1,y1),(x2,y2)),5)))
+        self.assertIsNone(by_text["待定"]["arrow"])
+        self.assertIsNone(by_text["≈0"]["arrow"])
+        self.assertEqual(len({tuple(annotation["label"]) for annotation in labels}), 3)
+
+    def test_pending_motion_label_avoids_even_weak_echoes_at_the_map_edge(self):
+        import math
+        from PIL import Image, ImageDraw
+        from auto_update.utils.radar_overlay import label_width, layout
+
+        image = Image.new("RGB", (180, 180), "#b1e5fa")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((100, 20, 145, 70), fill=(0, 236, 236))
+        draw.rectangle((112, 28, 136, 47), fill="yellow")
+        view = (20, 20, 125, 125)
+        mask = radar.south.visible_echo_mask(image, view)
+        scan = {"vectors":[{"x":124, "y":36, "footprint":[112,28,25,20], "speed":None}]}
+        label, = layout(scan, view, echo_mask=mask)
+        self.assertEqual(label["speed"], "待定")
+        self.assertIsNotNone(label["connector"])
+        x, y = label["label"]
+        half = label_width("待定")/2
+        self.assertFalse(mask[math.floor(y-7-20):math.ceil(y+7-20),
+                              math.floor(x-half-20):math.ceil(x+half-20)].any())
+
+    def test_crowded_boundary_tracks_keep_one_hour_arrows_and_unique_labels(self):
+        from auto_update.utils import radar_overlay
+
+        tracks = [{"outline":[[242,7],[282,7],[282,30],[242,30]], "x":262, "y":18,
+                   "arrow":[280,12,328,-24], "speed":speed} for speed in range(30,40)]
+        placed = radar_overlay.layout({"arrow_minutes":60, "system_vectors":tracks}, (0,0,294,294))
+        self.assertEqual(len(placed), len(tracks))
+        label_boxes = []
+        for annotation in placed:
+            self.assertFalse(annotation["direction_only"])
+            x1,y1,x2,y2 = annotation["arrow"]
+            self.assertAlmostEqual(x2-x1, 48)
+            self.assertAlmostEqual(y2-y1, -36)
+            self.assertTrue(radar_overlay.contains((2,2,292,292),radar_overlay.bounds(((x1,y1),(x2,y2)),5)))
+            x, y = annotation["label"]
+            half = radar_overlay.label_width(annotation["speed"])/2
+            box = (x-half,y-7,x+half,y+7)
+            self.assertTrue(radar_overlay.contains((2,2,292,292),box))
+            self.assertFalse(any(radar_overlay.overlaps(box, other) for other in label_boxes))
+            label_boxes.append(box)
+
+    def test_heading_consensus_disagrees_with_opposite_motion(self):
+        matches = [(np.array([1.,0.]), .7), (np.array([.4,.03]), .69)]
+        self.assertTrue(radar.reliable_heading(np.array([.5,0.]), matches, 1))
+        matches.append((np.array([-.5,0.]), .62))
+        self.assertFalse(radar.reliable_heading(np.array([.5,0.]), matches, 1))
 
     def test_png_weather_arrows_and_speed_labels_stay_inside_crop(self):
         from PIL import Image, ImageChops

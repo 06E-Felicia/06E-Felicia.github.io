@@ -28,15 +28,16 @@ CENTERS = {
 
 
 @lru_cache
-def font(size, mono=False):
-    paths = ("/System/Library/Fonts/Menlo.ttc", "DejaVuSansMono.ttf") if mono else (
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
-        "/System/Library/Fonts/STHeiti Medium.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    )
-    for path in paths:
+def font(size, mono=False, bold=False):
+    if mono:
+        fonts = (("/System/Library/Fonts/Menlo.ttc", 0), ("DejaVuSansMono.ttf", 0))
+    else:
+        fonts = (("/System/Library/Fonts/Hiragino Sans GB.ttc", 2 if bold else 0),
+                 ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+                 (f"/usr/share/fonts/opentype/noto/NotoSansCJK-{'Bold' if bold else 'Regular'}.ttc", 0))
+    for path, index in fonts:
         try:
-            return ImageFont.truetype(path, size)
+            return ImageFont.truetype(path, size, index=index)
         except OSError:
             pass
     return ImageFont.load_default(size=size)
@@ -58,6 +59,29 @@ def dashed_outline(draw, points, color, width, dash=9, gap=5):
         offset = (offset+length) % (dash+gap)
 
 
+def draw_motion_arrow(draw, start, end, color, scale, uncertain):
+    x1, y1 = start
+    x2, y2 = end
+    length = math.hypot(x2-x1,y2-y1)
+    if not length:
+        return
+    dx, dy = (x2-x1)/length, (y2-y1)/length
+    head = min(length, 5.5*scale)
+    shaft = length-head
+    base = x2-head*dx, y2-head*dy
+    width = max(1, round(1.5*scale))
+    if uncertain and shaft > 0:
+        period = min(5*scale, shaft/2)
+        for step in range(math.ceil(shaft/period)):
+            offset = step*period
+            finish = min(shaft, offset+.58*period)
+            draw.line((x1+offset*dx,y1+offset*dy,x1+finish*dx,y1+finish*dy), fill=color, width=width)
+    else:
+        draw.line((*start,*base), fill=color, width=width)
+    wing = 2.5*scale
+    draw.polygon([end, (base[0]-wing*dy,base[1]+wing*dx), (base[0]+wing*dy,base[1]-wing*dx)], fill=color)
+
+
 def draw_radar(image, snapshot, side):
     left, top, width, height = snapshot["image_view"]
     sx, sy = side/width, side/height
@@ -71,25 +95,21 @@ def draw_radar(image, snapshot, side):
         if track.get("outline"):
             dashed_outline(draw, [project(*point) for point in track["outline"]], "black", 3)
     annotations = snapshot.get("annotations")
-    if annotations is None:
-        annotations = radar.layout(snapshot, snapshot["image_view"])
-    typeface = font(max(1, round(8*sx)), mono=True)
+    if annotations is None or snapshot.get("annotation_callouts"):
+        view = snapshot["image_view"]
+        annotations = radar.layout(snapshot, view, echo_mask=radar.south.visible_echo_mask(image, view))
     for annotation in annotations:
-        if annotation["connector"]:
+        if annotation.get("connector"):
             x1, y1, x2, y2 = annotation["connector"]
             draw.line((*project(x1,y1), *project(x2,y2)), fill="#444", width=1)
-        x1, y1, x2, y2 = annotation["arrow"]
-        x1, y1 = project(x1,y1)
-        x2, y2 = project(x2,y2)
-        length = math.hypot(x2-x1,y2-y1)
-        dx,dy = (x2-x1)/length, (y2-y1)/length
-        head = min(length, 5.5*sx)
-        base = (x2-head*dx,y2-head*dy)
-        wing = 2.5*sx
-        draw.line((x1,y1,*base), fill="black", width=max(1,round(1.5*sx)))
-        draw.polygon([(x2,y2), (base[0]-wing*dy,base[1]+wing*dx),
-                      (base[0]+wing*dy,base[1]-wing*dx)], fill="black")
-        draw.text(project(*annotation["label"]), annotation["speed"], "black", font=typeface,
+    for annotation in annotations:
+        speed = annotation["speed"]
+        if annotation["arrow"]:
+            x1, y1, x2, y2 = annotation["arrow"]
+            draw_motion_arrow(draw, project(x1,y1), project(x2,y2), "black", sx,
+                              annotation.get("uncertain", speed.startswith("≈")))
+        typeface = font(max(1, round(8*sx)), mono=not any(ord(char)>0x2e80 for char in speed))
+        draw.text(project(*annotation["label"]), speed, "black", font=typeface,
                   anchor="mm", stroke_width=max(1,round(sx)), stroke_fill="white")
     return pane
 
@@ -97,34 +117,35 @@ def draw_radar(image, snapshot, side):
 def district_state(snapshot, arrivals, name):
     if name not in snapshot["districts"]:
         return "missing", "", False
-    if name in snapshot["red_wet"]:
-        return "red", "影响中", False
-    red = snapshot["red_arrivals"].get(name)
-    if red:
-        return "red", f"预计 {red[0]} 分钟后\n受影响", True
-    if name in snapshot["wet_districts"] or name in snapshot["coverage"]:
-        return "yellow", "影响中", False
-    yellow = arrivals.get(name)
-    if yellow:
-        return "yellow", f"预计 {yellow[0]} 分钟后\n受影响", True
+    for color, current, forecast in (
+        ("red", name in snapshot.get("red_wet", ()), snapshot.get("red_arrivals", {})),
+        ("yellow", any(name in snapshot.get(key, ()) for key in ("wet_districts", "coverage", "core_wet")), arrivals),
+    ):
+        if current:
+            return color, "影响中", False
+        eta = forecast.get(name)
+        if eta:
+            lead = f"预计 {eta[0]} 分钟后" if eta[0] > 0 else "预计即将"
+            return color, f"{lead}\n受影响", True
     return "clear", "", False
 
 
 def draw_districts(snapshot, arrivals, side):
     pane = Image.new("RGB", (side, side), "#102131")
     draw = ImageDraw.Draw(pane)
-    geometry = json.loads((ROOT/"assets/data/vacation-shenzhen.json").read_text())
+    geometry = json.loads(radar.DISTRICT_GEOMETRY.read_text())
     scale = side/550
     def project(lon, lat):
         return 8 + (lon-113.73)*580*scale, (81 + (22.88-lat)*630)*scale
     outlines = []
     states = {name: district_state(snapshot, arrivals, name) for name in CENTERS}
     for feature in geometry["features"]:
-        for polygon in feature["geometry"]["coordinates"]:
-            name = feature["properties"]["name"]
+        properties = feature["properties"]
+        for index, polygon in enumerate(feature["geometry"]["coordinates"]):
+            name = properties["name"]
             if name == "龙岗区" and min(p[0] for p in polygon[0]) > 114.33:
                 name = "大鹏新区"
-            color, _, predicted = states[name]
+            color, _, predicted = ("clear", "", False) if index in properties.get("offshorePolygons", ()) else states[name]
             rings = [[project(*point) for point in ring] for ring in polygon]
             draw.polygon(rings[0], fill=COLORS[color])
             for hole in rings[1:]:
@@ -137,32 +158,47 @@ def draw_districts(snapshot, arrivals, side):
             draw.line([*ring, ring[0]], fill="#b8c9d2", width=1)
     for name, coords in CENTERS.items():
         x,y = project(*coords)
+        color, status, predicted = states[name]
+        directions = snapshot.get("district_motion", {}).get(color, {})
+        bearing = directions.get("forecast" if predicted else "current", {}).get(name)
+        if bearing is not None:
+            theta = math.radians(bearing)
+            sine, cosine = math.sin(theta), math.cos(theta)
+            arrow = [(0,-10),(6,-2),(2,-2),(2,9),(-2,9),(-2,-2),(-6,-2)]
+            draw.polygon([(x+(dx*cosine-dy*sine)*scale, y+(-18+dx*sine+dy*cosine)*scale)
+                          for dx, dy in arrow], fill="#fff", outline="#102131")
         draw.text((x,y), name, "#fff", font=font(15), anchor="mm", stroke_width=2, stroke_fill="#102131")
-        for row, line in enumerate(states[name][1].splitlines(), 1):
-            draw.text((x,y+row*14), line, "#fff", font=font(11), anchor="mm", stroke_width=1, stroke_fill="#102131")
+        for row, line in enumerate(status.splitlines(), 1):
+            draw.text((x,y+row*14), line, "#fff", font=font(11, bold=status=="影响中"),
+                      anchor="mm", stroke_width=1, stroke_fill="#102131")
     return pane
 
 
-def render(image, snapshot, arrivals, output=None, *, title="深圳雷达预警", source="中央气象台华南雷达拼图"):
+def render(image, snapshot, arrivals, output=None, *, archived=False,
+           title="深圳雷达预警", source="中央气象台华南雷达拼图"):
     side, margin, gap = 574, 32, 24
     right = margin+side+gap
     board = Image.new("RGB", (2*side+2*margin+gap, 785), "#102437")
     draw = ImageDraw.Draw(board)
     draw.text((margin, 22), title, "#f3f7fb", font=font(28))
     scan = datetime.fromisoformat(snapshot["observed_at"]).astimezone(radar.HKT)
-    draw.text((margin, 63), f"观测 {scan:%Y-%m-%d %H:%M} 北京时间  ·  未来两小时降水外推", "#bacfdf", font=font(15))
+    period = "历史回放，外推从观测时刻起算" if archived else "未来两小时降水外推"
+    draw.text((margin, 63), f"观测 {scan:%Y-%m-%d %H:%M} 北京时间  ·  {period}", "#bacfdf", font=font(15))
     for x, heading in ((margin, source), (right, "深圳分区预警")):
         draw.text((x, 102), heading, "#f3f7fb", font=font(19))
     board.paste(draw_radar(image, snapshot, side), (margin, 136))
     board.paste(draw_districts(snapshot, arrivals, side), (right, 136))
-    draw.text((margin, 727), "虚线框圈出成组回波。箭头表示预计 1 小时位移，细线连接移位后的箭头与原回波。", "#bacfdf", font=font(13))
-    draw.text((margin, 750), "图中反映高空雷达回波，官方预警以气象部门发布为准。", "#bacfdf", font=font(13))
+    arrow_note = ("箭头表示预计 1 小时位移，短箭头仅示移向。" if any(
+        annotation.get("direction_only") for annotation in snapshot.get("annotations", ()))
+        else "箭头表示预计 1 小时位移，细线连接移位后的箭头与原回波。")
+    draw.text((margin, 727), "虚线框圈出成组回波。"+arrow_note, "#bacfdf", font=font(13))
+    draw.text((margin, 750), "虚线箭头表示移向不确定，≈ 表示估算移速。官方预警以气象部门发布为准。", "#bacfdf", font=font(13))
     x = right
     for key, label in (("missing","资料不足"), ("clear","暂无预警"), ("yellow","黄波"), ("red","红波")):
         draw.rectangle((x, 730, x+12, 742), fill=COLORS[key])
         draw.text((x+18, 725), label, "#f3f7fb", font=font(13))
         x += 26 + math.ceil(draw.textlength(label, font=font(13)))
-    draw.text((right, 750), "区界虚线表示预计移入，分钟数为最早到达区内代表点的时间。", "#bacfdf", font=font(13))
+    draw.text((right, 750), "白箭头为风暴移向。虚线区界表示预计移入。离岛不计入预警。", "#bacfdf", font=font(13))
     if output is None:
         with BytesIO() as png:
             board.save(png, format="PNG")
@@ -186,10 +222,13 @@ def main():
     print("正在读取华南雷达并运行外推…", flush=True)
     try:
         now = china_now()
-        at,minutes,images,url = radar.load_scans(now)
-        snapshot,arrivals = radar.analyze_scans(now, at, minutes, images, url)
+        at, minutes, images, url = radar.load_scans(now, allow_archive=True)
+        archived = now-at > radar.MAX_SCAN_AGE
+        print(f"使用 {at.astimezone(radar.HKT):%Y-%m-%d %H:%M} 的雷达序列"
+              + ("（历史回放）。" if archived else "。"), flush=True)
+        snapshot, arrivals = radar.analyze_scans(at if archived else now, at, minutes, images, url)
         with Image.open(BytesIO(images[-1])) as image:
-            png = render(image, snapshot, arrivals, output)
+            png = render(image, snapshot, arrivals, output, archived=archived)
         if output is None:
             return subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", str(PREVIEW_SCRIPT)],
                                   input=png, check=False).returncode

@@ -7,7 +7,8 @@
         .plot span{grid-area:1/1}
         .maps figcaption{margin-top:10px;font-size:.9rem}
         #district-map text{fill:white;stroke:#182532;stroke-width:3;paint-order:stroke;font:13px sans-serif;text-anchor:middle;pointer-events:none}
-        #district-map .district-impact{font-size:10px;font-weight:700;stroke-width:2.25}
+        #district-map .district-impact{font-size:10px;font-weight:600;stroke-width:2.25}
+        #district-map .district-impact.is-ongoing{font-weight:900}
         .legend{display:flex;gap:10px;flex-wrap:wrap}.legend i{display:inline-block;width:12px;height:12px;margin-right:4px}
         @media(max-width:720px){.maps{grid-template-columns:1fr}}
 #thunder-overlay .alert-main-body{display:block;overflow:auto;min-height:0}

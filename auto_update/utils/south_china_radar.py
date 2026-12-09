@@ -55,6 +55,16 @@ def display_view():
     return [round(center[0])-radius, round(center[1])-radius, 2*radius, 2*radius]
 
 
+def visible_echo_mask(image, view):
+    """Find visible precipitation colors, including weak echoes, for label placement."""
+    left, top, width, height = view
+    rgb = np.asarray(image.crop((left, top, left+width, top+height)).convert("RGB"))
+    echo = np.zeros((height, width), dtype=bool)
+    for color in ((100, 231, 235), (0, 236, 236), (1, 160, 246), *PALETTE):
+        echo |= np.all(rgb == color, axis=2)
+    return ndimage.maximum_filter(echo, size=3)
+
+
 def decode_layers(data, archived=False, *, core_colors=CORE_PALETTE):
     with Image.open(io.BytesIO(data)) as image:
         if image.format != "PNG" or image.size not in ((990, 959), (990, 958)):
