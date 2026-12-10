@@ -1,12 +1,12 @@
 {
     "LIVE_DATA": {
-        "time": "2026-12-10 08:54",
-        "t": "17.1°C",
-        "th": "19.8°C",
+        "time": "2026-12-10 13:40",
+        "t": "21.6°C",
+        "th": "21.8°C",
         "tl": "16.1°C",
-        "r_day": "0.2mm",
+        "r_day": "0.3mm",
         "r_1h": "0mm",
-        "p": "1011.8hPa"
+        "p": "1009.4hPa"
     },
     "MANUAL_CONFIG": {
         "low": "19°C",
@@ -365,7 +365,7 @@
     "META": {
         "source": "深圳市气象台",
         "forecast_updated_at": "12月9日 08:12",
-        "updated_at": "2026-12-10 08:54",
+        "updated_at": "2026-12-10 13:40",
         "warnings_updated_at": "2026-12-09 08:00:00",
         "live_source": "SMCA 深圳站"
     },
