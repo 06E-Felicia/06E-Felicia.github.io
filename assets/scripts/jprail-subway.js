@@ -4,6 +4,7 @@ export function createSubways({systems, basis}) {
  const tracks = new Map();
  const byId = new Map(systems.map(system => [system.id, system]));
  const cities = new Map(systems.map(system => [system.city, system]));
+ const operatorLabels = new Map(systems.map(system => [system.operator, system.name]));
 
  for (const system of systems) {
   for (const line of system.lines) {
@@ -59,5 +60,5 @@ export function createSubways({systems, basis}) {
   });
  }
 
- return {forFeature, forStation, selectorsFor, citiesFor, products, cities};
+ return {forFeature, forStation, selectorsFor, citiesFor, products, cities, operatorLabels};
 }

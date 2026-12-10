@@ -182,11 +182,12 @@ class PaletteBrowser(unittest.TestCase):
                     self.assertEqual(set(page.evaluate('JPRail.state.colorLegend.map(i=>i.id)')),keys)
                     checks.check_rendered_layers(page)
                 options=page.locator('#railOperator option').evaluate_all('(xs)=>xs.map(x=>x.value)')
-                self.assertEqual(set(options)-{'','jr','private'},JR|set(palette['operators']))
+                operators=JR|set(palette['operators'])|{s['operator'] for s in subway_data['systems']}
+                self.assertEqual(set(options)-{'','jr','private','subway'},operators)
                 self.assertNotIn('三国芦原線',options)
-                for op in sorted(JR|set(palette['operators'])):
+                for op in sorted(operators):
                     choose_operators(page,op);settle();verify_layers()
-                    self.assertTrue(page.evaluate('(op)=>JPRail.state.displayed.every(f=>JPRail.railColors.isRailway(f)&&JPRail.railColors.operatorOf(f.properties.operator)===op)',op))
+                    self.assertTrue(page.evaluate('(op)=>JPRail.state.displayed.every(f=>(JPRail.railColors.isRailway(f)||JPRail.subways.forFeature(f))&&JPRail.railColors.operatorOf(f.properties.operator)===op)',op))
                     counts['operators']+=1;counts['views']+=1
                 page.locator('#clearRailFilters').click();page.locator('#showEnded').check()
                 ids=page.evaluate('JPRail.state.passes.map(p=>p.id)')
@@ -231,6 +232,7 @@ class PaletteBrowser(unittest.TestCase):
                     checks.check_labels(page)
                     page.screenshot(path=os.environ['JPRAIL_REVIEW_IMAGE'])
                 self.assertEqual(errors,[])
+                context.close()
                 browser.close()
         finally:server.shutdown();server.server_close()
         if os.environ.get('JPRAIL_COLOR_OUTPUT'):Path(os.environ['JPRAIL_COLOR_OUTPUT']).write_text(json.dumps(counts))

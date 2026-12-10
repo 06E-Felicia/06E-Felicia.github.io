@@ -18,12 +18,12 @@ The Shenzhen Middle School Weather Club website brings together local weather an
 | [simulator.html](simulator.html) | StormSim 2.5 Astra, a more detailed severe-convection simulation for South China |
 | [simulator-sol.html](simulator-sol.html) | StormSim 2.5 Sol, a multiscale stochastic squall-line model |
 | [VacationReplay.html](VacationReplay.html) | Offline viewer for previously generated School Closure Simulator replays |
-| [Flightdat.html](Flightdat.html) | Selected flights across seven airports, with automated collection attempts every ten minutes |
+| [Flightdat.html](Flightdat.html) | Selected flights across seven airports. Automatic collection is paused, and manual runs remain available. |
 | [JPRail.html](JPRail.html) | Japanese railway map with pass coverage, including Seishun 18, fares, operator selection, main-line groupings, and metropolitan areas |
 | [Feimadat.html](Feimadat.html) | Legacy VariFlight page and data tools. Access is through its direct URL, and the collection workflow runs manually. |
 | [agent.html](agent.html) | Link to the weather assistant |
 
-The weather pages show public data snapshots. GitHub Actions checks Shenzhen observations, forecasts, and official warnings independently every 30 minutes. Recent observations from the SMCA Shenzhen station serve as a fallback when the official observation feed is unavailable. The radar nowcast follows Flightdat updates year-round and uses the National Meteorological Centre’s South China radar composite to monitor 74 representative subdistrict points in Shenzhen. The earliest time in the arrival window must be at least 60 minutes after publication to qualify for the “one hour or more” label. The nowcast tracks radar echoes aloft. Consult the meteorological authorities for official warnings. [South China radar composite](https://www.nmc.cn/publish/radar/huanan.html)
+The weather pages show public data snapshots. GitHub Actions checks Shenzhen observations, forecasts, and official warnings independently every 30 minutes. Recent observations from the SMCA Shenzhen station serve as a fallback when the official observation feed is unavailable. The radar nowcast uses the National Meteorological Centre’s South China radar composite to monitor 74 representative subdistrict points in Shenzhen. The earliest time in the arrival window must be at least 60 minutes after publication to qualify for the “one hour or more” label. The nowcast tracks radar echoes aloft. Consult the meteorological authorities for official warnings. [South China radar composite](https://www.nmc.cn/publish/radar/huanan.html)
 
 ### Precipitation nowcasting and verification
 
@@ -56,8 +56,8 @@ The interactive map shows Japanese rail lines and coverage for JR and private ra
 
 - **Subways and passes** cover 41 lines across nine cities, using operator reference colors and independent toggles. The catalog includes 23 common daily, hourly, and combined tickets. Pass details identify fares, validity, train limits, and stations where trains may pass through without allowing boarding or alighting.
 - **Pass filters** cover all JR or any of its six operators, all private railways or individual pass issuers, and the nine subway cities.
-- **Operator selection** lets you search and combine six JR and 112 non-JR conventional rail operators.
-- **Line groups** cover Shinkansen, main lines, local and other JR lines, and private railways. The 28 main-line groups combine same-name segments across companies and transferred sections while retaining current operators and line colors.
+- **Operator selection** lets you search and combine six JR, 112 non-JR conventional rail, and ten subway operators. All subway operators can also be selected together.
+- **Line groups** cover Shinkansen, main lines, local and other JR lines, private railways, and subways. The 28 main-line groups combine same-name segments across companies and transferred sections while retaining current operators and line colors.
 - **Metropolitan areas** cover 11 regions, using documented central stations and radii to select complete station-to-station segments. Shinkansen lines remain visible in light gray with station details and search available. Leaving the regional view restores normal Shinkansen browsing.
 - **Map comparison** keeps matching lines in their original colors. Other lines appear in `#7A828A` at 80% opacity with the same width, for both line filtering and pass selection. Gray lines are visual references.
 - **Operator boundaries** use blue diamonds. Station tooltips and details indicate whether a boundary also limits the selected pass.
@@ -181,7 +181,7 @@ The School Closure Simulator loads terrain and version information, initializes 
 3. Pushing simulator changes to `main` triggers the weather update and site deployment workflow. You can also run “自动更新天气数据” manually. README-only changes may be skipped by the workflow’s path filters.
 4. Check the update and Pages deployment in Actions. Weather updates may commit `config.json` separately. Sync those commits before pushing.
 
-Routine weather and radar updates follow Flightdat completion. Site pushes and manual workflow runs can also trigger updates. GitHub scheduling may be delayed. Refreshing a page reads the latest published snapshot.
+Site pushes, manual workflow runs, and completed manual Flightdat runs can trigger weather and radar updates. GitHub scheduling may be delayed. Refreshing a page reads the latest published snapshot.
 
 ## Development and verification
 

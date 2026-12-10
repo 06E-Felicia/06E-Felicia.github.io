@@ -3,8 +3,8 @@ import {createCamera} from './jprail-camera.js?v=20261206-keep-view';
 import {createStreetMap} from './jprail-basemap.js?v=20261110-touch2';
 import {officialStationPins,companyStationPins,stationAnnotations} from './jprail-boundaries.js?v=20261113-seikan18';
 import {createRailColors,JR_OPERATORS,isSeikanShared} from './jprail-colors.js?v=20261206-subway';
-import {createRouteFilters,createOperatorPicker,ROUTE_GRADES} from './jprail-filters.js?v=20261114-metro-reference';
-import {createSubways} from './jprail-subway.js?v=20261206-subway';
+import {createRouteFilters,createOperatorPicker,ROUTE_GRADES} from './jprail-filters.js?v=20261210-subway-filters';
+import {createSubways} from './jprail-subway.js?v=20261210-subway-filters';
 import {createPassOperatorFilter} from './jprail-pass-filters.js?v=20261206-subway';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -39,6 +39,9 @@ export function matchesRailFilters(feature,grade,operator) {
  return routeFilters.matches(feature,{grade,operators:Array.isArray(operator)?operator:operator?[operator]:[]});
 }
 function readRouteFilters(){return {grade:$('railGrade').value,line:$('railLine').value,metro:$('railMetro').value,operators:[...$('railOperator').selectedOptions].map(o=>o.value).filter(Boolean)};}
+function requestsSubway(filter) {
+ return filter.grade==='subway'||(!filter.grade&&filter.operators.some(op=>op==='subway'||subways?.operatorLabels.has(op)));
+}
 function clearRouteFilters(){
  for(const id of ['railGrade','railLine','railMetro'])$(id).value='';
  for(const option of $('railOperator').options)option.selected=false;
@@ -47,6 +50,7 @@ function clearRouteFilters(){
  operatorPicker?.sync();$('railLineField').hidden=true;
 }
 function changeRouteFilters(){
+ if(requestsSubway(readRouteFilters()))$('showSubway').checked=true;
  homeView=false;state.selected=null;state.active=null;map.closePopup();
  renderList();renderSelection();renderDetail();updateURL();fitDisplayed();
 }
@@ -338,7 +342,7 @@ function renderSelection() {
  renderRoutes(true);
  const metro=routeFilters.metros.get(filter.metro),family=routeFilters.families.get(filter.line);
  const title=pass?pass.name:family?family.label:metro?metro.label+'铁路':'全国客运铁路';
- const hiddenSubway=!subwayVisible()&&pass?.subwayCities?.length;
+ const hiddenSubway=!subwayVisible()&&(pass?.subwayCities?.length||requestsSubway(filter));
  $('mapState').textContent=`${title} · ${hiddenSubway?'地铁已隐藏':features.length+' 个匹配线路组'+(features.length?'':'，请调整筛选条件')}`;
  const groups=new Map();for(const f of features){
   const subway=subways.forFeature(f);
@@ -355,6 +359,7 @@ function renderSelection() {
  if(filter.grade==='main')notes.push('本线按正式路名归组，含转交区段；不补画已缺失的铁路。');
  if(filter.grade==='branch')notes.push('地方／其他线指本线、新干线之外的 JR 普速线，包含都市通勤线；不是票价分类。');
  if(filter.grade==='private')notes.push('私铁线按现运营方筛选，包含第三部门及接收的原本线路段。');
+ if(filter.grade==='subway')notes.push('地铁等级收录九市十套系统，按各线自身颜色显示。');
  if(metro)notes.push(`${metro.label}：新干线仅作灰色参考；${metro.circles.map(c=>c.label+'站周边约 '+c.km+' km').join('、')}内的完整站间区段，着色在车站收尾，为浏览示意，不表示票券边界。`);
  $('railFilterNote').textContent=notes.join(' ');$('railFilterNote').hidden=!notes.length;
 }
@@ -453,9 +458,10 @@ async function start() {
   json('assets/data/jprail/subway-passes.json'),json('assets/data/jprail/subway-pass-ranges.json'),
  ]);
  state.companyBoundaries=companies.boundaries;
-  state.palette=palette;railColors=createRailColors(palette);routeFilters=createRouteFilters(filterData,railColors,metroRanges);
+  state.palette=palette;railColors=createRailColors(palette);
   subways=createSubways(subwayLines);
-  operatorPicker=createOperatorPicker($('railOperator'),$('railOperatorPicker'),railColors,network,changeRouteFilters);
+  routeFilters=createRouteFilters(filterData,railColors,metroRanges,subways);
+  operatorPicker=createOperatorPicker($('railOperator'),$('railOperatorPicker'),railColors,network,subways,changeRouteFilters);
   for(const pass of catalog.passes)if(ranges[pass.id]){pass.routeFeatures=pass.overviewRouteFeatures=ranges[pass.id].features;pass.routeStationKeys=pass.overviewRouteStationKeys=new Set(ranges[pass.id].stationKeys);pass.routeOverridesOnly=Boolean(ranges[pass.id].partial);pass.routeFeatureKeys=new Set(pass.routeFeatures.map(f=>f.properties.operator+'|'+f.properties.name));}
   for(const pass of catalog.passes)if(pass.subwaySystemIds){
    pass.subwayCities=subways.citiesFor(pass.subwaySystemIds);
@@ -486,10 +492,7 @@ async function start() {
   const params=new URLSearchParams(location.search);
   $('showSubway').checked=params.get('subway')!=='off';
   if([...$('railGrade').options].some(x=>x.value===params.get('grade')))$('railGrade').value=params.get('grade');
-  const validOperators=new Set([...$('railOperator').options].map(x=>x.value));
-  operatorPicker.set(params.getAll('operator').map(railColors.operatorOf).filter(op=>validOperators.has(op)));
-  const excluded=new Set(params.getAll('excludeOperator').map(railColors.operatorOf));
-  if(excluded.size){const values=operatorPicker.values();operatorPicker.set(operatorPicker.operators.filter(op=>!excluded.has(op)&&values.some(value=>value===op||value==='jr'&&Object.hasOwn(JR_OPERATORS,op)||value==='private'&&!Object.hasOwn(JR_OPERATORS,op))));}
+  operatorPicker.restore(params.getAll('operator'),params.getAll('excludeOperator'));
   if($('railGrade').value==='main'&&routeFilters.families.has(params.get('line')))$('railLine').value=params.get('line');
   if(routeFilters.metros.has(params.get('metro')))$('railMetro').value=params.get('metro');
   const id=params.get('pass')||(params.get('passes')||'').split(',')[0];

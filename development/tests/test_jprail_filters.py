@@ -283,6 +283,35 @@ class FilterBrowser(unittest.TestCase):
         self.assertFalse(page.evaluate('JPRail.state.displayed.some(f=>f.properties.operator==="近畿日本鉄道")'))
         self.assertEqual(self.errors,[])
 
+    def test_subway_grade_and_operator_group_combine_with_metro_selection(self):
+        page=self.page(query='?subway=off')
+        page.locator('#railGrade').select_option('subway')
+        self.settle(page)
+        self.assertTrue(page.locator('#showSubway').is_checked())
+        self.assertEqual(page.evaluate('JPRail.state.displayed.length'),47)
+        self.assertEqual(page.evaluate('JPRail.state.colorLegend.length'),41)
+        page.locator('#railOperatorPicker>summary').click()
+        page.locator('[data-operator-group="subway"]').click()
+        self.assertEqual(page.locator('[data-rail-operator]:checked').count(),10)
+        self.assertIn('operator=subway',page.url)
+        page.locator('[data-rail-operator="東京都"]').uncheck()
+        page.locator('[data-rail-operator="東日本旅客鉄道"]').check()
+        self.settle(page)
+        page.reload()
+        page.wait_for_function('window.JPRail?.state.stations.length>0')
+        self.settle(page)
+        self.assertEqual(page.locator('[data-rail-operator]:checked').count(),10)
+        self.assertFalse(page.locator('[data-rail-operator="東京都"]').is_checked())
+        page.locator('#railMetro').select_option('tokyo')
+        self.settle(page)
+        self.assertEqual(set(page.evaluate('JPRail.state.displayed.map(f=>f.properties.operator)')),
+                         {'東京地下鉄','横浜市'})
+        self.assertTrue(page.evaluate('JPRail.state.stationPool.some(s=>s[3]==="東京地下鉄")'))
+        page.locator('#railMetro').select_option('niigata')
+        self.settle(page)
+        self.assertEqual(page.evaluate('JPRail.state.displayed.length'),0)
+        self.assertEqual(self.errors,[])
+
     def test_grey_context_is_visible_for_filters_and_passes(self):
         import io
         from PIL import Image,ImageChops
@@ -377,7 +406,7 @@ class FilterBrowser(unittest.TestCase):
                 original=[st for st in self.source_stations[(name,op,line)] if self.in_metro(st,metro)]
                 self.assertTrue(original,(metro['id'],name,op,line))
                 self.assertLess(min(math.hypot(st[2]-x,st[1]-y) for st in original),.0018)
-            self.assertFalse(page.evaluate('JPRail.state.displayed.some(f=>!JPRail.railColors.isRailway(f))'))
+            self.assertTrue(page.evaluate('JPRail.state.displayed.every(f=>JPRail.railColors.isRailway(f)||JPRail.subways.forFeature(f))'))
             self.assertFalse(page.evaluate('JPRail.state.displayed.some(f=>f.properties.kind==="1")'))
             self.assertEqual(page.evaluate('JPRail.state.pinnedStations.length'),0)
             checker.check_rendered_layers(page)

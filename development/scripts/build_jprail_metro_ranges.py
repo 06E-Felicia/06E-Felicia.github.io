@@ -88,14 +88,20 @@ def station_paths(graph,anchors,metro):
 
 def build(output=DATA/'metro-ranges.json'):
     config=json.loads((DATA/'line-filters.json').read_text());palette=json.loads((DATA/'operator-colors.json').read_text())
+    subway_systems=json.loads((DATA/'subway-lines.json').read_text())['systems']
+    subway_lines={(system['operator'],track) for system in subway_systems
+                  for line in system['lines'] for track in line['tracks']}
+    railway_operators=JR|set(palette['operators'])
     atlas=json.loads((DATA/'network-detail.geojson').read_text())
     stations=defaultdict(list)
     for s in json.loads((DATA/'stations.json').read_text()):stations[s[3],s[4]].append(s)
     result={m['id']:{'overview':[],'detail':[],'stations':[]} for m in config['metros']}
     for feature in atlas['features']:
         p=feature['properties'];op=palette['aliases'].get(p['operator'],p['operator'])
-        if op not in JR|set(palette['operators']) or p['name'] in palette['excludedLines'].get(op,[]):continue
-        ss=stations[p['operator'],p['name']]
+        key=p['operator'],p['name']
+        ordinary=op in railway_operators and p['name'] not in palette['excludedLines'].get(op,[])
+        if not ordinary and key not in subway_lines:continue
+        ss=stations[key]
         metros=[m for m in config['metros'] if len({s[0] for s in ss if inside(s,m)})>=2]
         if not metros:continue
         graph,anchors,coords=station_graph(feature,ss)
@@ -117,7 +123,7 @@ def build(output=DATA/'metro-ranges.json'):
                     item['stations'].append([s[0],xy[1],xy[0],s[3],s[4],drawn.degree(n)==1])
     for item in result.values():
         item['stations'].sort(key=lambda s:(s[3],s[4],s[0],s[1],s[2]))
-    document={'version':'2026-11-14-metro-reference','source':atlas['source'],'grade_source':atlas.get('grade_source'),'license':atlas.get('license'),'method':'保留新干线及车站资料供参考；范围内车站间的实际N02路径，遇范围外车站中断，不跨接缺口。站点投影到同运营方同线路原轨迹；两档共用一份拓扑，端点不随缩放改变。彩色匹配规则由筛选器单独决定。','metros':result}
+    document={'version':'2026-12-10-subway-filters','source':atlas['source'],'grade_source':atlas.get('grade_source'),'license':atlas.get('license'),'method':'含地铁线及站点，保留新干线及车站资料供参考；范围内车站间的实际N02路径，遇范围外车站中断，不跨接缺口。站点投影到同运营方同线路原轨迹；两档共用一份拓扑，端点不随缩放改变。彩色匹配规则由筛选器单独决定。','metros':result}
     output.write_text(json.dumps(document,ensure_ascii=False,separators=(',',':'))+'\n')
     stats={k:{'routes':len(v['detail']),'stations':len(v['stations']),'ends':sum(s[5] for s in v['stations'])} for k,v in result.items()}
     print(json.dumps({'bytes':output.stat().st_size,'metros':stats},ensure_ascii=False),flush=True)

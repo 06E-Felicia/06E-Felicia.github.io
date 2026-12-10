@@ -1,17 +1,7 @@
 name: 更新航班数据
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/flightdata.yml'
-      - 'flightdata/scraper.py'
-      - 'flightdata/document_transport.py'
-      - 'flightdata/schedule.py'
-      - 'flightdata/fr24_session.py'
-      - 'flightdata/config.json'
-  schedule:
-    - cron: '8,18,28,38,48,58 * * * *'
+  # 暂停定时与代码推送触发，保留手动运行和已发布快照。
   workflow_dispatch:
 
 permissions:
