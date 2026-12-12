@@ -1,12 +1,12 @@
 {
     "LIVE_DATA": {
-        "time": "2026-12-12 18:54",
-        "t": "20.8°C",
+        "time": "2026-12-12 23:48",
+        "t": "20.3°C",
         "th": "20.8°C",
-        "tl": "15.7°C",
+        "tl": "20.3°C",
         "r_day": "0mm",
         "r_1h": "0mm",
-        "p": "1009.6hPa"
+        "p": "1008.6hPa"
     },
     "MANUAL_CONFIG": {
         "low": "19°C",
@@ -136,87 +136,204 @@
     "THUNDER_ALERT_CONFIG": {
         "enabled": false,
         "status": "no_approaching_echo",
-        "generated_at": "2026-12-12T18:57:23+08:00",
+        "generated_at": "2026-12-12T23:53:30+08:00",
         "notices": [],
         "radar": {
-            "coverage": {},
-            "track_types": {
-                "多时次匹配回波": 11,
-                "短时发展回波": 5,
-                "整片回波": 2,
-                "多单体回波": 4,
-                "雨带密度场": 17
+            "coverage": {
+                "南山区": "当前有回波"
             },
-            "vectors": [
-                {
-                    "vx": 0.3333333333333333,
-                    "vy": -0.25,
-                    "speed": 34.0,
-                    "approximate": true,
-                    "uncertain": true,
-                    "direction_reliable": false,
-                    "type": "单体回波",
-                    "x": 641.71,
-                    "y": 263.74,
-                    "footprint": [
-                        635,
-                        262,
-                        13,
-                        4
-                    ],
-                    "arrow": [
-                        647.23,
-                        259.6,
-                        667.23,
-                        244.6
-                    ]
+            "track_types": {
+                "多时次匹配回波": 33,
+                "整片回波": 6,
+                "雨带局部": 20,
+                "短时发展回波": 5,
+                "线状回波系统": 1,
+                "多单体回波": 2,
+                "雨带密度场": 33
+            },
+            "vectors": [],
+            "motion_checks": {
+                "unconfirmed_high_speed": {
+                    "reestimated": 0,
+                    "pending": 1
                 }
-            ],
-            "motion_checks": {},
+            },
             "core_vectors": [],
             "system_vectors": [
                 {
-                    "vx": 0.8439981140016812,
-                    "vy": -0.2697441749195089,
-                    "speed": 72.3,
+                    "vx": 0.2973732372574157,
+                    "vy": -0.5359600960759177,
+                    "speed": 50.0,
+                    "approximate": true,
+                    "uncertain": true,
+                    "direction_reliable": true,
+                    "forward_propagation": false,
+                    "x": 613.4300000000001,
+                    "y": 326.39,
+                    "type": "多单体回波",
+                    "cells": 3,
+                    "box": [
+                        604,
+                        320,
+                        17,
+                        10
+                    ],
+                    "outline": [
+                        [
+                            621.98,
+                            316.81
+                        ],
+                        [
+                            626.27,
+                            328.81
+                        ],
+                        [
+                            605.21,
+                            336.33
+                        ],
+                        [
+                            600.92,
+                            324.33
+                        ]
+                    ],
+                    "strong": false,
+                    "arrow": [
+                        619.89,
+                        314.75,
+                        637.73,
+                        282.6
+                    ]
+                },
+                {
+                    "vx": -0.05555555555555555,
+                    "vy": -0.2222222222222222,
+                    "speed": 18.7,
+                    "approximate": true,
+                    "uncertain": true,
+                    "direction_reliable": false,
+                    "forward_propagation": false,
+                    "x": 663.83,
+                    "y": 357.34,
+                    "type": "多单体回波",
+                    "cells": 3,
+                    "box": [
+                        657,
+                        344,
+                        15,
+                        21
+                    ],
+                    "outline": [
+                        [
+                            669.13,
+                            340.29
+                        ],
+                        [
+                            678.66,
+                            346.84
+                        ],
+                        [
+                            662.42,
+                            370.47
+                        ],
+                        [
+                            652.88,
+                            363.91
+                        ]
+                    ],
+                    "strong": false,
+                    "arrow": [
+                        661.15,
+                        346.6,
+                        657.81,
+                        333.27
+                    ]
+                },
+                {
+                    "vx": -0.044265105965789975,
+                    "vy": -0.21644264592178197,
+                    "speed": 18.0,
                     "approximate": false,
                     "uncertain": false,
                     "direction_reliable": true,
                     "forward_propagation": false,
-                    "x": 554.21,
-                    "y": 201.57,
+                    "x": 610.44,
+                    "y": 405.23,
                     "type": "多单体回波",
                     "cells": 2,
                     "box": [
-                        532,
-                        193,
-                        47,
-                        18
+                        607,
+                        392,
+                        8,
+                        26
                     ],
                     "outline": [
                         [
-                            580.91,
-                            190.63
+                            606.19,
+                            389.77
                         ],
                         [
-                            581.69,
-                            211.64
+                            617.57,
+                            390.44
                         ],
                         [
-                            530.54,
-                            213.54
+                            615.8,
+                            420.46
                         ],
                         [
-                            529.76,
-                            192.53
+                            604.42,
+                            419.79
                         ]
                     ],
                     "strong": true,
                     "arrow": [
-                        584.81,
-                        191.79,
-                        635.45,
-                        175.61
+                        606.49,
+                        385.92,
+                        603.83,
+                        372.93
+                    ]
+                },
+                {
+                    "vx": -0.06354168753026347,
+                    "vy": -0.16877152551073268,
+                    "speed": 14.7,
+                    "approximate": false,
+                    "uncertain": false,
+                    "direction_reliable": true,
+                    "forward_propagation": false,
+                    "x": 673.62,
+                    "y": 422.42,
+                    "type": "多单体回波",
+                    "cells": 3,
+                    "box": [
+                        665,
+                        416,
+                        20,
+                        15
+                    ],
+                    "outline": [
+                        [
+                            664.79,
+                            411.42
+                        ],
+                        [
+                            687.49,
+                            414.45
+                        ],
+                        [
+                            684.93,
+                            433.67
+                        ],
+                        [
+                            662.23,
+                            430.65
+                        ]
+                    ],
+                    "strong": false,
+                    "arrow": [
+                        668.32,
+                        408.34,
+                        664.5,
+                        398.21
                     ]
                 },
                 {
@@ -227,79 +344,80 @@
                     "uncertain": true,
                     "direction_reliable": false,
                     "forward_propagation": false,
-                    "x": 619.06,
-                    "y": 251.91,
-                    "type": "多单体回波",
-                    "cells": 3,
+                    "motion_issue": "unconfirmed_high_speed",
+                    "x": 630.61,
+                    "y": 175.98000000000002,
+                    "type": "线状回波系统",
+                    "cells": 22,
                     "box": [
-                        614,
-                        235,
-                        8,
-                        22
+                        612,
+                        164,
+                        31,
+                        31
                     ],
                     "outline": [
                         [
-                            612.0,
-                            233.0
+                            628.64,
+                            158.41
                         ],
                         [
-                            624.0,
-                            233.0
+                            646.66,
+                            171.69
                         ],
                         [
-                            624.0,
-                            259.0
+                            623.55,
+                            203.05
                         ],
                         [
-                            612.0,
-                            259.0
+                            605.53,
+                            189.77
                         ]
                     ],
                     "strong": false,
                     "arrow": null
                 },
                 {
-                    "vx": 0.4436201198110257,
-                    "vy": -0.3333333333333333,
-                    "speed": 45.3,
-                    "approximate": true,
-                    "uncertain": true,
-                    "direction_reliable": false,
+                    "vx": 0.9472799352195834,
+                    "vy": -0.35874446794341175,
+                    "speed": 82.7,
+                    "approximate": false,
+                    "uncertain": false,
+                    "direction_reliable": true,
                     "forward_propagation": false,
-                    "x": 656.21,
-                    "y": 307.52,
-                    "type": "多单体回波",
-                    "cells": 5,
+                    "x": 572.24,
+                    "y": 199.42000000000002,
+                    "type": "线状回波系统",
+                    "cells": 22,
                     "box": [
-                        643,
-                        299,
-                        32,
-                        13
+                        543,
+                        174,
+                        61,
+                        47
                     ],
                     "outline": [
                         [
-                            645.79,
-                            293.89
+                            583.53,
+                            157.25
                         ],
                         [
-                            677.96,
-                            307.05
+                            607.17,
+                            197.45
                         ],
                         [
-                            671.6,
-                            322.59
+                            554.04,
+                            228.71
                         ],
                         [
-                            639.44,
-                            309.43
+                            530.39,
+                            188.51
                         ]
                     ],
-                    "strong": false,
+                    "strong": true,
                     "arrow": [
-                        667.48,
-                        299.05,
-                        694.1,
-                        279.05
+                        605.5,
+                        186.83,
+                        662.33,
+                        165.3
                     ]
                 }
             ],
@@ -330,53 +448,92 @@
                 "龙岗区"
             ],
             "frame_count": 7,
-            "tracks": 39,
-            "wet_districts": [],
+            "tracks": 100,
+            "wet_districts": [
+                "南山区"
+            ],
             "annotations": [
                 {
                     "arrow": [
-                        585.0,
-                        194.17999999999998,
-                        635.6400000000001,
-                        178.0
+                        606.49,
+                        385.92,
+                        603.83,
+                        372.93
                     ],
                     "label": [
-                        616.0572387741114,
-                        204.04635176273183
+                        629.4774843616134,
+                        374.4454381522794
                     ],
-                    "speed": "72.3 km/h",
+                    "speed": "18 km/h",
                     "connector": null,
                     "uncertain": false,
                     "direction_only": false
                 },
                 {
                     "arrow": [
-                        667.48,
-                        299.05,
-                        694.1,
-                        279.05
+                        668.32,
+                        408.34,
+                        664.5,
+                        398.21
                     ],
                     "label": [
-                        694.8041252324217,
-                        307.7028006843533
+                        694.0612902203765,
+                        392.84776123969993
                     ],
-                    "speed": "≈45 km/h",
+                    "speed": "14.7 km/h",
                     "connector": null,
-                    "uncertain": true,
+                    "uncertain": false,
                     "direction_only": false
                 },
                 {
                     "arrow": [
-                        647.23,
-                        259.6,
-                        667.23,
-                        244.6
+                        611.8769897834691,
+                        216.36252807220384,
+                        668.7069897834691,
+                        194.83252807220384
                     ],
                     "label": [
-                        643.2379999999999,
-                        233.44400000000002
+                        647.3445597421755,
+                        224.21329912437704
                     ],
-                    "speed": "≈34 km/h",
+                    "speed": "82.7 km/h",
+                    "connector": [
+                        602.4005387503719,
+                        200.2561991090415,
+                        611.8769897834691,
+                        216.36252807220384
+                    ],
+                    "uncertain": false,
+                    "direction_only": false
+                },
+                {
+                    "arrow": [
+                        619.89,
+                        314.75,
+                        637.73,
+                        282.6
+                    ],
+                    "label": [
+                        605.2591232851718,
+                        285.60664414953237
+                    ],
+                    "speed": "≈50 km/h",
+                    "connector": null,
+                    "uncertain": false,
+                    "direction_only": false
+                },
+                {
+                    "arrow": [
+                        661.15,
+                        346.6,
+                        657.81,
+                        333.27
+                    ],
+                    "label": [
+                        685.9280515708932,
+                        333.30810635808075
+                    ],
+                    "speed": "≈19 km/h",
                     "connector": null,
                     "uncertain": true,
                     "direction_only": false
@@ -384,23 +541,23 @@
                 {
                     "arrow": null,
                     "label": [
-                        604.0,
-                        271
+                        618.0,
+                        250
                     ],
                     "speed": "待定",
                     "connector": [
-                        612.0,
-                        259.0,
-                        604,
-                        264
+                        623.55,
+                        203.05,
+                        618,
+                        243
                     ],
                     "uncertain": true,
                     "direction_only": false
                 }
             ],
             "product": "ASCN",
-            "image": "https://image.nmc.cn/product/2026/12/12/RDCP/SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_20261212104200000.PNG",
-            "observed_at": "2026-12-12T18:42:00+08:00",
+            "image": "https://image.nmc.cn/product/2026/12/12/RDCP/SEVP_AOC_RDCP_SLDAS3_ECREF_ASCN_L88_PI_20261212154200000.PNG",
+            "observed_at": "2026-12-12T23:42:00+08:00",
             "source_url": "https://www.nmc.cn/publish/radar/huanan.html",
             "image_size": [
                 990,
@@ -412,7 +569,7 @@
                 294,
                 294
             ],
-            "valid_until": "2026-12-12T19:12:00+08:00",
+            "valid_until": "2026-12-13T00:12:00+08:00",
             "display_image": "assets/data/radar-latest.webp"
         },
         "settings": {
@@ -424,7 +581,7 @@
     "META": {
         "source": "深圳市气象台",
         "forecast_updated_at": "12月9日 08:12",
-        "updated_at": "2026-12-12 18:54",
+        "updated_at": "2026-12-12 23:48",
         "warnings_updated_at": "2026-12-09 08:00:00",
         "live_source": "SMCA 深圳站"
     },

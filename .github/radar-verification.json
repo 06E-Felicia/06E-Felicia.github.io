@@ -1,18 +1,19 @@
 {
   "cases": 0,
-  "incomplete": 13,
+  "incomplete": 14,
   "hits": 0,
   "false_alarms": 0,
   "misses": 0,
   "correct_negatives": 0,
   "absolute_error_minutes": 0,
   "pending": {
-    "issue": 1797073043,
-    "last_scan": 1797072120,
-    "last_wet": [],
+    "issue": 1797090810,
+    "last_scan": 1797090120,
+    "last_wet": [
+      "南山区"
+    ],
     "districts": [
       "光明区",
-      "南山区",
       "坪山区",
       "大鹏新区",
       "宝安区",
