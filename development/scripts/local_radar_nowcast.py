@@ -182,7 +182,8 @@ def render(image, snapshot, arrivals, output=None, *, archived=False,
     draw = ImageDraw.Draw(board)
     draw.text((margin, 22), title, "#f3f7fb", font=font(28))
     scan = datetime.fromisoformat(snapshot["observed_at"]).astimezone(radar.HKT)
-    period = "历史回放，外推从观测时刻起算" if archived else "未来两小时降水外推"
+    period = "历史回放" if archived else "未来两小时降水外推"
+    period += "，预计分钟数从观测时刻起算"
     draw.text((margin, 63), f"观测 {scan:%Y-%m-%d %H:%M} 北京时间  ·  {period}", "#bacfdf", font=font(15))
     for x, heading in ((margin, source), (right, "深圳分区预警")):
         draw.text((x, 102), heading, "#f3f7fb", font=font(19))
@@ -226,7 +227,12 @@ def main():
         archived = now-at > radar.MAX_SCAN_AGE
         print(f"使用 {at.astimezone(radar.HKT):%Y-%m-%d %H:%M} 的雷达序列"
               + ("（历史回放）。" if archived else "。"), flush=True)
-        snapshot, arrivals = radar.analyze_scans(at if archived else now, at, minutes, images, url)
+        snapshot, arrivals = radar.analyze_scans(at, at, minutes, images, url)
+        checks = snapshot.get("motion_checks", {})
+        if checks:
+            reestimated = sum(item["reestimated"] for item in checks.values())
+            pending = sum(item["pending"] for item in checks.values())
+            print(f"移速与移向复核后，{reestimated} 条候选轨迹重新估算，{pending} 条待定。", flush=True)
         with Image.open(BytesIO(images[-1])) as image:
             png = render(image, snapshot, arrivals, output, archived=archived)
         if output is None:

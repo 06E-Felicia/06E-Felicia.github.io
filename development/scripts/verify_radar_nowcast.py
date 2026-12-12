@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import io
+import inspect
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
@@ -162,6 +163,9 @@ def evaluate(issues, box, loader, predictors, lag=0, region="shenzhen", *,
     x, y = np.rint(points).astype(int).T
     accum = {(name, layer, band): (Counter(), []) for name in predictors
              for layer in ("echo", "core") for band in BANDS}
+    # Older baseline modules use a single predictor for both colors.
+    layer_options = {name: ({"regional": False} if "regional" in inspect.signature(fn).parameters else {})
+                     for name, fn in predictors.items()}
     failures, completed = [], []
     with ThreadPoolExecutor(max_workers=4) as pool:
         for issue in issues:
@@ -184,7 +188,8 @@ def evaluate(issues, box, loader, predictors, lag=0, region="shenzhen", *,
                 observed = first_arrivals(observations, districts, cadence)
                 eligible = sorted(set(districts)-set(districts[observations[0]]))
                 for name, predict in predictors.items():
-                    forecasts, _, _ = predict(grids[:issue_index+1], history, points, districts, km, lag)
+                    options = layer_options[name] if layer == "core" else {}
+                    forecasts, _, _ = predict(grids[:issue_index+1], history, points, districts, km, lag, **options)
                     for band, bounds in BANDS.items():
                         score(forecasts, observed, eligible, bounds, lag, *accum[name, layer, band])
     return {"region": region, "scan_age_minutes": lag, "complete": completed, "incomplete": failures,

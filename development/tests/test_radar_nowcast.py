@@ -203,6 +203,28 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(minutes, [36, 24, 12])
         self.assertEqual(len(images), 4)
 
+    def test_local_preview_uses_observation_time_for_the_arrival_window(self):
+        import sys
+        from datetime import timedelta
+        from io import BytesIO
+        from PIL import Image
+        from development.scripts import local_radar_nowcast as local
+
+        at = datetime(2026,12,10,22,36,tzinfo=radar.HKT)
+        buffer = BytesIO()
+        Image.new("RGB", (10,10)).save(buffer, "PNG")
+        scans = (at, [36,24,12], [buffer.getvalue()], "fixture")
+        with (
+            patch.object(local, "china_now", return_value=at+timedelta(minutes=14)),
+            patch.object(radar, "load_scans", return_value=scans),
+            patch.object(radar, "analyze_scans", return_value=({}, {})) as analyze,
+            patch.object(local, "render"),
+            patch("builtins.print"),
+            patch.object(sys, "argv", ["preview", "--output", "unused.png"]),
+        ):
+            self.assertEqual(local.main(), 0)
+        self.assertEqual(analyze.call_args.args[:2], (at, at))
+
     def test_turning_and_local_band_patches(self):
         angles = np.arange(3) * .20
         segments = np.column_stack((np.cos(angles), np.sin(angles)))
@@ -236,6 +258,198 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(feeds, {datetime(2026, 12, 7, 2, tzinfo=timezone.utc): path})
         projection = radar.south.target_pixels([(114.17, 22.30)])[0] + np.array(radar.south.CROP[:2])
         np.testing.assert_allclose(projection, [733, 338], atol=2)
+
+    def test_impossible_diagonal_does_not_mask_a_valid_peak(self):
+        old = np.zeros((90, 90), bool)
+        mask = np.ones((6, 6), bool)
+        old[21:27, 21:27] = True  # 19 px on both axes in twelve minutes.
+        old[40:46, 34:40] = mask
+        old[42, 36] = False
+        velocity, score = radar.motion_match(mask, 40, 40, old, 12, 1)
+        np.testing.assert_allclose(velocity, [.5, 0])
+        self.assertAlmostEqual(score, 70/71)
+
+    def test_density_score_matches_direct_normalized_overlap_at_grid_edge(self):
+        old = np.arange(80).reshape(8, 10)/80
+        patch = old[:4, -5:]
+        scores, origin = radar.motion_scores(patch, 0, 5, old, 12, 1)
+        self.assertEqual(tuple(origin), (5, 0))
+        for y, x in np.ndindex(scores.shape):
+            other = old[y:y+4, x:x+5]
+            expected = 2*(other*patch).sum()/((other**2).sum()+(patch**2).sum())
+            self.assertAlmostEqual(scores[y, x], expected)
+
+    def test_intervening_scans_veto_alias_before_district_warning(self):
+        minutes = [36, 30, 24, 18, 12, 6]
+        for alias in (False, True):
+            grids = []
+            for lag in minutes + [0]:
+                grid = np.zeros((180, 180), bool)
+                sign = 1 if alias and lag % 12 else -1
+                x = 75 + sign*lag*4//3
+                grid[70:78, x:x+10] = True
+                grids.append(grid)
+            details = {}
+            hits, _, _ = radar.predict(grids, minutes, np.array([[115, 74]]),
+                                       np.array(["甲"]), 1, 0, details)
+            if alias:
+                self.assertFalse(hits)
+                self.assertNotIn("arrival_motion", details)
+            else:
+                self.assertEqual(hits["甲"][2], 80)
+                self.assertEqual(details["arrival_motion"]["甲"], 90)
+
+    def test_density_motion_needs_neighbors_and_preserves_dry_corridor(self):
+        minutes = [36, 30, 24, 18, 12, 6]
+        grids = []
+        for lag in minutes + [0]:
+            grid = np.zeros((162, 216), bool)
+            for col in range(42, 111, 8):
+                x = col-lag//2
+                grid[65:71, x:x+4] = True
+                grid[84:90, x:x+4] = True
+            grids.append(grid)
+        history = dict(zip(minutes, grids))
+        patches = list(radar.density_tracks(grids[-1], history, 1))
+        self.assertGreater(len(patches), 1)
+        for *_, (vector, _) in patches:
+            np.testing.assert_allclose(vector, [.5, 0], atol=.05)
+        # Exercise only the fallback on a broken band.
+        with patch.object(radar, "object_motion", return_value=None):
+            hits, _, _ = radar.predict(grids, minutes, np.array([[115, 68], [115, 77], [150, 68]]),
+                                       np.array(["近", "间隙", "远"]), 1, 0)
+        self.assertEqual(set(hits), {"近"})
+        self.assertLessEqual(hits["近"][1], 60)
+        # With just one possible patch there is no neighbor to corroborate it.
+        tile = np.s_[54:108, 54:108]
+        self.assertFalse(list(radar.density_tracks(grids[-1][tile],
+                              {lag: grid[tile] for lag, grid in history.items()}, 1)))
+
+    def test_density_fallback_does_not_replace_an_established_arrival(self):
+        minutes = [36, 24, 12]
+        grids = []
+        for lag in minutes + [0]:
+            grid = np.zeros((160, 160), bool)
+            x = 46-lag//2
+            grid[80:88, x:x+10] = True
+            grids.append(grid)
+        points = np.array([[100, 84], [120, 15]])
+        districts = np.array(["已有轨迹", "无回波"])
+        # A fragmented echo travels along the same row ahead of the main
+        # cell. Only the fallback supplies a track for these small fragments.
+        for lag, grid in zip(minutes + [0], grids):
+            x = 85-lag//2
+            grid[82:84, x:x+6] = True
+        fallback = (82, 85, np.ones((2, 6), bool), "雨带密度场", (np.array([.5, 0]), .9))
+        details = {}
+        with patch.object(radar, "density_tracks", return_value=[fallback]), \
+                patch.object(radar, "echo_objects", return_value=[(80, 46, np.ones((8, 10), bool), "整片回波")]):
+            hits, _, _ = radar.predict(grids, minutes, points, districts, 1, 0, details)
+        self.assertEqual(details["track_types"]["雨带密度场"], 1)
+        self.assertEqual(set(hits), {"已有轨迹"})
+        self.assertGreaterEqual(hits["已有轨迹"][0], 60)
+        self.assertEqual(details["arrival_basis"]["已有轨迹"], "整片回波")
+
+    def test_regional_band_recovers_long_arrival_without_filling_gap_or_promoting_red(self):
+        # The envelope translates east by 30 km/h. Each line keeps changing
+        # shape, with no pixel-by-pixel persistence of individual cells.
+        rng = np.random.default_rng(3)
+        minutes = [36, 30, 24, 18, 12, 6]
+        grids = []
+        for lag in minutes + [0]:
+            grid = np.zeros((192, 224), bool)
+            x = 80-lag//2
+            for y in (37, 101):
+                grid[y:y+48, x:x+24] = rng.random((48, 24)) < .61
+            grids.append(grid)
+        points = np.array([[146, 73], [146, 92], [40, 60]])
+        names = np.array(["下游", "间隙", "上游"])
+        # Isolate the regional fit from the two smaller-scale estimators.
+        with patch.object(radar, "object_motion", return_value=None), \
+                patch.object(radar, "density_tracks", return_value=[]):
+            details, arrivals = radar.analyze_grids(grids, grids, minutes, points, names, 1, 6)
+        self.assertEqual(set(arrivals), {"下游"})
+        early, late, speed = arrivals["下游"]
+        self.assertGreaterEqual(early, 60)
+        self.assertLessEqual(late-early, 30)
+        self.assertAlmostEqual(speed, 30, delta=3)
+        self.assertEqual(details["arrival_basis"]["下游"], "持续雨带")
+        self.assertEqual(details["district_motion"]["yellow"]["forecast"], {"下游": 90})
+        self.assertFalse(details["red_arrivals"])
+        self.assertEqual(details["tracks"], 0)
+
+    def test_regional_fit_rejects_stationary_and_single_scan_expansion(self):
+        current = np.zeros((192, 192), bool)
+        current[36:145, 60:95] = True
+        empty = np.zeros_like(current)
+        for previous in ([current]*3, [empty, empty, current]):
+            self.assertFalse(list(radar.organized_bands(current, dict(zip([36, 24, 12], previous)), 1)))
+
+    def test_slow_regional_motion_needs_corroboration_for_long_leads(self):
+        grid = np.ones((256, 256), bool)
+        smooth = {lag: grid.astype(np.float32) for lag in (0, 12, 24, 36)}
+        surfaces = {lag: (np.full((25, 25), .85), np.array([12, 12])) for lag in (12, 24, 36)}
+
+        def window(left, vx, quality=.85):
+            fit = np.array([vx, 0.]), quality
+            return 64, left, grid[:128, :128], fit, smooth, surfaces
+
+        single = window(64, .25)
+        for windows, expected in (([single], 60), ([single, window(128, -.25)], 60),
+                                  ([single, window(128, .25)], 120), ([window(64, .25, .95)], 120)):
+            with patch.object(radar, "density_windows", return_value=windows):
+                result = list(radar.organized_bands(grid, {}, 1))
+            self.assertEqual([horizon for *_, (_, horizon) in result], [expected]*len(windows))
+
+    def test_regional_forecast_cannot_override_local_motion_or_extend_unsupported_pixels(self):
+        minutes = [36, 24, 12]
+        grids = []
+        for lag in minutes + [0]:
+            grid = np.zeros((180, 180), bool)
+            x = 46-lag//2
+            grid[80:88, x:x+10] = True
+            grids.append(grid)
+        # An overlapping band would arrive earlier from the north. It has
+        # no aligned historical support for extrapolation beyond 45 minutes.
+        mask = np.ones((16, 32), bool)
+        band = (58, 90, mask, "持续雨带", (np.array([0., 1.]), .92), (np.zeros_like(mask), 120))
+        details = {}
+        with patch.object(radar, "organized_bands", return_value=[band]):
+            hits, _, _ = radar.predict(grids, minutes, np.array([[100, 84], [110, 149], [110, 94]]),
+                                       np.array(["已有", "远", "近"]), 1, 0, details)
+        self.assertEqual(set(hits), {"已有", "近"})
+        self.assertGreaterEqual(hits["已有"][0], 60)
+        self.assertEqual(details["arrival_motion"], {"已有": 90, "近": 180})
+
+    def test_fading_echo_checks_area_in_the_moving_frame(self):
+        def scan(x, width):
+            result = np.zeros((120, 120), bool)
+            result[50:60, x:x+width] = True
+            return result
+
+        current = scan(60, 8)
+        args = (50, 60, current[50:60, 60:68], current)
+        v = np.array([.5, 0])
+        self.assertTrue(radar.fading_echo(*args, {12: scan(54, 11), 24: scan(48, 14)}, v, 1))
+        self.assertFalse(radar.fading_echo(*args, {12: scan(54, 8), 24: scan(48, 8)}, v, 1))
+
+    def test_ambiguous_joint_fit_shortens_horizon_only_for_a_persistent_rival(self):
+        mask = np.ones((6, 6), bool)
+        for rival, expected in ((True, 36), (False, 120)):
+            with self.subTest(rival=rival):
+                history = {}
+                for lag in (12, 24, 36):
+                    grid = np.zeros((150, 150), bool)
+                    dx = lag//2
+                    grid[65:71, 70-dx:76-dx] = True
+                    if rival or lag == 24:
+                        grid[65:71, 70+dx:76+dx] = True
+                    # The independent 24-minute peak favors the opposite direction.
+                    grid[66, 71+(-dx if lag == 24 else dx)] = False
+                    history[lag] = grid
+                velocity, _, _, horizon = radar.object_motion(65, 70, mask, history, 1, 36)
+                np.testing.assert_allclose(velocity, [.5, 0])
+                self.assertEqual(horizon, expected)
 
     def test_joint_fit_recovers_deforming_echo(self):
         mask = np.ones((8, 12), dtype=bool)
@@ -419,6 +633,20 @@ class RadarTests(unittest.TestCase):
         self.assertGreater(motion["vx"], 0)
         self.assertLess(groups[1][1]["vx"], 0)
 
+    def test_deforming_middle_of_a_band_uses_neighbors_to_estimate_speed(self):
+        parts = []
+        for x, vx, reliable in ((20,.45,True), (41,-.1,False), (62,.55,True)):
+            mask = np.ones((12,20), dtype=bool)
+            _, outline = radar.oriented_box(26, x, mask)
+            parts.append(((26,x,mask,outline), {
+                "vx":vx, "vy":0., "speed":abs(vx)*60, "direction_reliable":reliable,
+                "approximate":not reliable, "forward_propagation":False,
+            }))
+        ((_, _, shape, _), motion), = radar.combine_echo_sections(parts, 1)
+        self.assertEqual(shape.sum(), 720)
+        self.assertAlmostEqual(motion["speed"], 30)
+        self.assertTrue(motion["direction_reliable"])
+
     def test_overlapping_tilted_envelopes_are_trimmed_between_distinct_echoes(self):
         from PIL import Image, ImageDraw
 
@@ -480,6 +708,82 @@ class RadarTests(unittest.TestCase):
         isolated_bad_match = echo_history([(3,-3), (6,-6), (-15,18), (12,-12), (15,-15), (18,-18)])
         velocity = radar.verified_motion(60, 100, mask, isolated_bad_match, 1)
         np.testing.assert_allclose(velocity, [.5, -.5], atol=.12)
+
+    def test_speed_fit_gives_longer_agreeing_displacements_more_weight(self):
+        history = {}
+        mask = np.ones((8,12), dtype=bool)
+        for lag, dx in ((6,2), (12,3), (18,5), (24,6), (30,7), (36,9)):
+            frame = np.zeros((100,100), dtype=bool)
+            frame[40:48,52-dx:64-dx] = mask
+            history[lag] = frame
+        vx, vy = radar.verified_motion(40,52,mask,history,1)
+        self.assertAlmostEqual(vx*60,15,delta=.7)
+        self.assertAlmostEqual(vy,0.)
+
+    def test_weak_fast_match_alone_does_not_supply_a_speed(self):
+        fast = np.array([1.2, -.8])
+        self.assertIsNone(radar.tentative_motion([(fast,.46)],1,None))
+        np.testing.assert_array_equal(radar.tentative_motion([(fast,.63)],1,None),fast)
+        slower = np.array([.6,-.4])
+        result = radar.tentative_motion([(fast,.46), (slower,.55), (slower,.57)],1,None)
+        np.testing.assert_allclose(result, slower)
+
+    def test_motion_check_repairs_a_wrong_heading_but_keeps_real_opposing_motion(self):
+        small = np.ones((6,8), dtype=bool)
+        large = np.ones((9,17), dtype=bool)
+        parts = [((42,54,small,None), {"vx":-.8, "vy":0., "speed":48., "approximate":True,
+                                      "uncertain":True, "direction_reliable":True}),
+                 ((52,56,large,None), {"vx":.5, "vy":0., "speed":30., "approximate":False,
+                                       "uncertain":False, "direction_reliable":True})]
+        for actual_dx, expected_dx in ((.5,.5), (-.8,-.8)):
+            history = {}
+            for lag in (6,12,18,24,30):
+                grid = np.zeros((110,120), dtype=bool)
+                x = 54-round(actual_dx*lag)
+                grid[42:48,x:x+8] = small
+                x = 56-round(.5*lag)
+                grid[52:61,x:x+17] = large
+                history[lag] = grid
+            checks = {}
+            (_, first), (_, second) = radar.review_display_motion(parts,history,1,checks)
+            self.assertEqual(first["vx"], expected_dx)
+            self.assertEqual(second["vx"], .5)
+            if actual_dx == .5:
+                self.assertTrue(first["approximate"])
+                self.assertEqual(checks, {"direction_conflict":{"reestimated":1,"pending":0}})
+            else:
+                self.assertEqual(checks, {})
+
+    def test_motion_check_requires_a_fast_displacement_to_recur(self):
+        mask = np.ones((8,12), dtype=bool)
+        candidate = {"vx":1.4, "vy":0., "speed":84., "approximate":True,
+                     "uncertain":True, "direction_reliable":False}
+        for repeated in (True,False):
+            history = {}
+            for lag in (6,12,18,24,30):
+                grid = np.zeros((105,125), dtype=bool)
+                left = 62-round(1.4*lag) if repeated or lag==6 else 62
+                grid[35:43,left:left+12] = mask
+                history[lag] = grid
+            checks = {}
+            (_, result), = radar.review_display_motion([((35,62,mask,None),candidate)],history,1,checks)
+            self.assertEqual(result["speed"], 84. if repeated else None)
+            self.assertEqual(checks, {} if repeated else {"unconfirmed_high_speed":{"reestimated":0,"pending":1}})
+
+    def test_motion_check_detects_a_reverse_alias_without_a_neighbor_reference(self):
+        mask = np.ones((8,12), dtype=bool)
+        candidate = {"vx":-.6, "vy":0., "speed":36., "approximate":True,
+                     "uncertain":True, "direction_reliable":False}
+        history = {}
+        for lag in (6,12,18,24):
+            grid = np.zeros((100,100), dtype=bool)
+            left = 48-round(.6*lag)
+            grid[35:43,left:left+12] = mask
+            history[lag] = grid
+        checks = {}
+        (_, result), = radar.review_display_motion([((35,48,mask,None),candidate)],history,1,checks)
+        self.assertIsNone(result["speed"])
+        self.assertEqual(checks, {"reverse_match":{"reestimated":0,"pending":1}})
 
     def test_rainband_motion_requires_support_in_the_section_itself(self):
         from scipy import ndimage
@@ -580,6 +884,10 @@ class RadarTests(unittest.TestCase):
         self.assertTrue(label["direction_reliable"])
         vectors, = radar.map_tracks([], [], grouping, 1, {6:np.zeros_like(latest),0:latest})["vectors"]
         self.assertIsNone(vectors["speed"])
+        single_pixel = np.zeros_like(latest)
+        single_pixel[35:43,39:47] = True
+        vector, = radar.map_tracks([], [], grouping, 1, {6:single_pixel,0:latest})["vectors"]
+        self.assertIsNone(vector["speed"])
 
     def test_too_long_arrow_and_unresolved_motion_stay_inline(self):
         from auto_update.utils.radar_overlay import bounds, contains, layout

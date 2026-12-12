@@ -265,11 +265,10 @@ const RadarMaps = (() => {
     function render(){
         const radar=data?.radar || {}, at=Date.parse(radar.observed_at), now=Date.now();
         const archived=isArchivePage(), issued=Date.parse(data?.generated_at);
-        const reference=archived ? Number.isFinite(issued) ? issued : at : now;
         const expiry=radar.valid_until ? Date.parse(radar.valid_until) : at+25*60000;
         const fresh=now>=at && now<expiry && !["disabled","source_error"].includes(data?.status);
         const showAnalysis=archived ? Number.isFinite(at) : fresh;
-        if (archived) el("analysis-status").textContent=showAnalysis ? "上次分析时间 "+formatTime(reference) : "暂无已保存的雷达分析";
+        if (archived) el("analysis-status").textContent=showAnalysis ? "上次分析时间 "+formatTime(Number.isFinite(issued) ? issued : at) : "暂无已保存的雷达分析";
         const [west,south,east,north]=radar.bounds || [111.68321,19.98259,116.66013,24.58614];
         el("basemap").style.display=radar.product==="ASCN" ? "none" : "";
         el("radar-heading").textContent=radar.image?.startsWith("https://www.hko.gov.hk/") ? "香港天文台雷达" : "华南雷达拼图";
@@ -319,7 +318,7 @@ const RadarMaps = (() => {
             const next=forecasts.sort((a,b)=>b.level-a.level || a.start-b.start)[0];
             const displayed=next?.level || current;
             const level=available ? levels[displayed] : noData;
-            const eta=Math.ceil((next?.start-reference)/60000);
+            const eta=Math.ceil((next?.start-at)/60000);
             const {impact,lead,outcome,arrow,x,y}=impactLabels.get(name);
             impact.classList.toggle("is-ongoing",!next && current>0);
             if (Number.isFinite(eta)) {
@@ -341,7 +340,7 @@ const RadarMaps = (() => {
                 current && levels[current].label+"影响中",
                 coverage==="持续覆盖" || coverage==="回波再次覆盖" ? coverage : "",
                 direction && "风暴向"+direction+"移动",
-                ...forecasts.map(({notice})=>notice.message)
+                ...forecasts.map(({notice})=>notice.message?.replace(/距本次分析\s*\d+–\d+\s*分钟，/g,""))
             ].filter(Boolean).join("。") || level.label;
             info.set(name,{description});
             for (const path of paths) {
@@ -364,7 +363,7 @@ const RadarMaps = (() => {
         if(!el("scan")){
             el("radar-maps").innerHTML=`<div class="maps">
             <figure><h2 id="radar-heading">华南雷达拼图</h2><div class="plot"><svg id="basemap" preserveAspectRatio="none" aria-hidden="true"><image href="assets/data/radar-coast.svg" x="110" y="-26" width="8" height="8"/></svg><svg id="radar-raster" role="img" aria-label="华南降水雷达拼图" hidden><image id="scan"/></svg><svg id="vectors" viewBox="0 0 475 475" aria-label="回波移动方向与速度"></svg><span id="scan-error"></span></div><figcaption><span id="scan-time"></span><br><span id="scan-view-note"></span><br>图内箭头表示预计 1 小时位移。虚线箭头表示移向不确定，≈ 表示估算移速。<span id="radar-compact-note" hidden>短箭头仅示移向。</span></figcaption></figure>
-            <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p>白色箭头指向风暴移动方向。红波优先显示，离岛不计入预警。虚线表示回波预计移入，分钟数${isArchivePage() ? "从上次分析时刻起算" : "从当前时刻起算"}。</p><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
+            <figure><h2>深圳分区预警</h2><div class="plot"><svg id="district-map" viewBox="0 0 540 395" role="img" aria-label="深圳十区降水外推预警"></svg></div><figcaption><div class="legend" id="legend"></div><p>白色箭头指向风暴移动方向。红波优先显示，离岛不计入预警。虚线表示回波预计移入，预计分钟数从雷达观测时刻起算。</p><p id="district-detail" aria-live="polite">选择分区查看详情</p></figcaption></figure>
         </div>`;
     el("scan").onerror=()=>{
         const href=el("scan").getAttribute("href");

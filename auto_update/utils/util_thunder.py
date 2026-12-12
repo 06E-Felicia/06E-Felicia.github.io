@@ -153,8 +153,7 @@ def fetch_thunder_alert(config, logger, weather=None, now=None, *, image_output=
         motion_note = "按相邻扫描的回波扩展趋势推算" if speed < 8 else f"估计移速 {speed} km/h"
         notices.append({"title": f"{district} · {label}降水提醒", "district": district, "echo_color": "yellow",
                         "arrival_start": timestamp(start), "arrival_end": timestamp(end),
-                        "message": f"预计 {start:%H:%M}–{end:%H:%M} 回波到达区内代表点，"
-                                   f"距本次分析 {early}–{late} 分钟，{motion_note}。"})
+                        "message": f"预计 {start:%H:%M}–{end:%H:%M} 回波到达区内代表点，{motion_note}。"})
     for district, (early, late, speed) in sorted(red_arrivals.items()):
         start, end = now + timedelta(minutes=early), now + timedelta(minutes=late)
         motion_note = "扩展至区内代表点" if speed < 8 else f"移入，估计移速 {speed} km/h"

@@ -27,11 +27,13 @@ The weather pages show public data snapshots. GitHub Actions checks Shenzhen obs
 
 ### Precipitation nowcasting and verification
 
-The backend reads the latest 36 minutes of South China radar scans and classifies echoes using the radar legend’s yellow and red bands. The district page shows the last successful radar analysis and its forecast. Arrival times are measured from that analysis time. The radar covers a radius of about 200 km around Shenzhen, and target locations use an approximate registration to the Pearl River estuary.
+The backend reads the latest 36 minutes of South China radar scans and classifies echoes using the radar legend’s yellow and red bands. The district page shows the last successful radar analysis and its forecast. Arrival times are measured from the radar observation time. The radar covers a radius of about 200 km around Shenzhen, and target locations use an approximate registration to the Pearl River estuary.
 
 Echo tracking retains joint matches for nearby cells, local rainband matches, and the gaps between echoes. Display boxes split at clear gaps. Broad or curved echoes can use several minimum-area rotated rectangles. Arrows show the projected one-hour displacement, with edge arrows shifted inward at full length. The forecast discounts publication latency and counts persistence after issuance, so an echo expected to remain over a target can still produce a short-lead arrival. Longer leads still require support from earlier scans and agreement across motion scenarios.
 
-### Historical verification
+When cell and local rainband matches leave a district without an arrival time, the yellow forecast checks for sustained motion across a 128 km window. A new arrival requires support from earlier scans and agreement among all five speed and direction scenarios. Red alerts still depend on independently tracked strong cores. See the [latest verification summary](development/docs/radar-validation.md) for results and limitations.
+
+### Verification of earlier versions
 
 The primary evaluation uses South China composite scans and a lightning-free HKO radar animation. The animation contains 51 scans at six-minute intervals from 03:00 to 08:00 China time on 27 July 2026, after Tropical Cyclone Noul. The supplemental 12-minute HKUST archive includes lightning symbols. Replays assume a six-minute publication delay and use withheld observations to score the first sustained echo at dry Shenzhen district points. Scores are hits / false alarms / misses. [NMC radar](https://www.nmc.cn/publish/radar/huanan.html) · [EIA radar archive](https://eia-data.com/radar/) · [HKO animation](https://www.hko.gov.hk/en/Observatorys-Blog/110710/Heavy-Rain-After-the-Storm) · [HKUST radar archive](https://envf.ust.hk/dataview/hko_radar/current/)
 
