@@ -79,3 +79,135 @@
 @media(max-width:960px){.operator-filter{min-width:100%;flex-basis:100%;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px}.operator-menu{width:min(420px,calc(100vw - 60px))}.rail-filter-bar>label{flex:1;min-width:100px}.operator-list label{padding-block:7px}.rail-filter-note{font-size:9px}.operator-actions button{padding-block:6px}}
 @media(min-width:961px) and (max-width:1180px){.rail-filter-bar{column-gap:6px;row-gap:4px}.operator-filter{min-width:105px}.operator-filter>span{display:none}.rail-filter-bar>label{min-width:100px;gap:4px;font-size:8px}.rail-results summary{font-size:8px}}
 .context-legend{border-top:1px solid var(--line)}.context-legend[hidden]{display:none!important}
+
+/* Atlas tools stay inside reserved areas at every map width. */
+.map-frame{container-type:inline-size;isolation:isolate}
+.map-actions,#layerPanel,#lineFocus{position:absolute;right:10px;top:10px;z-index:605;background:var(--white);box-shadow:0 2px 12px #143b4020;border:1px solid #cad8d5;border-radius:7px}
+.map-actions{display:flex;overflow:hidden}
+.map-actions button,#quickCities button,#lineFocus,.atlas-card button{background:var(--white);color:#164747;font-family:inherit;font-weight:600;font-size:12px;padding:7px 10px;min-height:34px;border:0;cursor:pointer}
+.map-actions button+button{border-left:1px solid var(--line)}
+.map-actions button:disabled{color:#99a4a4;cursor:default}
+.map-actions button:is(:hover,:focus-visible,[aria-expanded=true]):enabled,#quickCities button:hover,.atlas-card button:hover,.rail-result-line:hover,.station-results .pointed,.station-results button:hover{background:#deede6;color:#114c47}
+#layerPanel{padding:14px;top:52px;width:min(255px,calc(100% - 22px));max-height:calc(100% - 66px);overflow:auto;z-index:860;font-size:13px}
+#layerPanel label{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+#layerPanel select,#routeQuery{background:white;color:#234946;border:1px solid var(--line);padding:7px;border-radius:5px;flex:1}
+#quickCities{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+#lineFocus{right:auto;left:58px;top:56px;background:#164747;color:white;max-width:70%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.map-layer-controls{top:11px;left:58px;font-size:11px;gap:10px;min-height:34px;align-items:center}
+#infrastructureHint{font-size:10px}
+.jprail-zoom button{width:36px;height:36px}
+.leaflet-control-scale{margin-bottom:34px!important;margin-left:10px!important}
+.leaflet-control-scale-line{font-size:11px}
+.rail-legend{max-height:calc(100% - 104px);overflow:auto;font-size:11px}
+.rail-legend summary,.rail-legend p,.rail-legend>a{font-size:11px}
+.rail-legend summary{position:sticky;top:0;background:var(--white)}
+.map-state,.basemap-status{position:static;max-width:none;background:none;padding:0;font-size:11px;z-index:auto}
+.basemap-status{margin-left:auto;order:4}
+.basemap-status button{font-size:11px}
+.selection-bar{flex-wrap:wrap;gap:6px 14px}
+.selected-passes{max-width:100%;flex-wrap:nowrap;white-space:nowrap;overflow:auto;scrollbar-width:thin}
+.selected-passes>span{display:none}
+.selected-chip{flex-shrink:0}
+.atlas-full{overflow:hidden}
+.atlas-full .map-frame{position:fixed;inset:0;width:100%;height:100dvh;min-height:0;z-index:5000;border:0;border-radius:0}
+.atlas-full .toast{z-index:6000}
+.filters-closed .rail-filter-bar{display:none}
+.map-toolbar .small-button,.map-toolbar #resetView{display:block;font-size:12px}
+.map-toolbar .station-search{max-width:360px}
+.station-results{width:min(355px,100%);max-width:none;border-radius:5px;z-index:1500}
+.station-results button,.map-toolbar input{font-size:13px}
+.station-results small,.rail-result-line small{font-size:11px;margin-top:3px}
+.rail-filter-bar{align-items:center}
+.rail-filter-bar>label,.operator-filter,.rail-results summary,.rail-filter-bar>button,.rail-filter-note{font-size:11px}
+.rail-results>div{width:min(320px,calc(100vw - 55px));max-height:min(360px,54dvh);z-index:1300}
+#routeQuery{width:100%;position:sticky;top:0}
+.rail-result-line,.atlas-card button{width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);padding:8px;background:var(--white);cursor:pointer}
+.rail-result-line[hidden],#emptyRoutes[hidden]{display:none}
+.rail-result-line strong{display:inline;font-size:13px}
+.rail-result-line i,.atlas-card i{display:inline-block;width:15px;border-top:4px solid var(--ink-line);vertical-align:middle;margin-right:7px}
+.atlas-card{font-size:13px;line-height:1.6}
+.atlas-card p{margin:6px 0}
+.atlas-card summary{margin-top:10px;cursor:pointer}
+.detail-duration{flex-wrap:wrap;gap:8px}
+.detail-duration .duration-value{font-size:23px}
+.detail-panel .detail-fit,.detail-panel .route-count,.pass-card .card-bottom,.pass-card .card-top,.catalog-foot,.catalog-caption{font-size:11px}
+.station-density,.precision-note{font-size:10px}
+button:focus-visible,summary:focus-visible{outline:2px solid #207a70;outline-offset:-2px}
+@container (max-width:780px){#infrastructureHint{display:none}}
+@container (max-width:560px){
+ .map-layer-controls{top:54px;left:58px;max-width:calc(100% - 64px)}
+ #lineFocus{top:96px}
+ .map-actions button{padding-inline:6px;min-height:36px}
+}
+@container (max-width:360px){
+ .map-actions{right:5px}.map-actions button{padding-inline:5px}
+ .map-layer-controls{font-size:10px;gap:6px}
+}
+@media(min-width:961px){
+ .workspace.no-catalog{grid-template-columns:minmax(0,1fr)}
+ .no-catalog .catalog{display:none}
+ .workspace.no-catalog.has-detail{grid-template-columns:minmax(0,1fr) 300px}
+ .map-section{padding:9px 12px 0;container-type:inline-size}
+ .map-toolbar{gap:6px;margin-bottom:6px}
+ .rail-filter-bar{margin-bottom:6px;gap:6px}
+ .station-density{line-height:1.35}
+ @container (max-width:750px){
+  .map-heading,.operator-filter>span{display:none}
+  .precision-note{overflow:hidden;white-space:nowrap;display:block;text-overflow:ellipsis;line-height:1.3}
+  .operator-filter{min-width:88px}
+  .rail-filter-bar>label{min-width:90px;font-size:10px}
+  .rail-filter-bar select{padding-inline:2px}
+  .rail-results summary{font-size:10px}
+  .basemap-status:has(#retryBasemap[hidden]){display:none}
+ }
+}
+@media(max-width:960px){
+ .map-section{padding:10px 10px 0}
+ .map-heading,.precision-note,.station-density>span:last-child{display:none}
+ .map-toolbar{margin-bottom:7px;gap:6px}
+ .map-toolbar .station-search{max-width:none;min-width:120px}
+ .map-toolbar input{min-height:38px;font-size:16px}
+ .map-toolbar .small-button{min-height:38px;margin:0;padding-inline:10px}
+ .map-frame{flex:none;height:59dvh;min-height:320px}
+ .rail-filter-bar{padding:6px;gap:6px;margin-bottom:7px;position:relative}
+ .rail-filter-bar select,.operator-picker>summary{min-height:35px;font-size:12px}
+ .rail-filter-bar>label{min-width:85px;gap:2px}
+ .rail-results{position:static}
+ .rail-results>div{right:0;left:auto}
+ .rail-results summary{padding:9px 0}
+ .rail-filter-note{max-height:52px;overflow:auto}
+ .selection-bar{padding:7px 0;min-height:32px}
+ .basemap-status{margin-left:0}
+ .station-density{margin-bottom:12px}
+ .catalog,.detail-panel{border-radius:14px 14px 0 0;border-top:1px solid #ccd8d1}
+ .catalog-head{padding-top:15px}
+ .rail-legend summary{padding:10px}
+}
+@media(max-width:470px){
+ .map-toolbar .station-search{order:3;flex-basis:100%}
+ .map-toolbar #resetView{margin-left:auto}
+ .station-results{width:100%}
+}
+
+.card-bottom strong{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.card-bottom strong span{white-space:nowrap}
+@media(min-width:961px){.selection-bar{padding-block:2px}.map-state{font-size:10px}}
+
+@media(min-width:961px){
+ @container (max-width:750px){
+  .basemap-status:has(#retryBasemap:not([hidden])){position:absolute;bottom:3px;right:10px;z-index:5;background:var(--paper)}
+  .selection-bar{flex-wrap:nowrap}
+  .map-state{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .selected-passes{max-width:48%}
+ }
+}
+
+.expand-sheet{display:none}
+@media(max-width:960px){
+ .expand-sheet{display:inline-block;background:transparent;color:var(--green);border:1px solid var(--line);border-radius:5px;font-size:12px;min-height:36px;padding:6px 10px;cursor:pointer}
+ .detail-panel.expanded{max-height:90dvh}
+ .catalog.expanded .pass-list{max-height:none}
+ .catalog .section-top{flex-wrap:wrap;gap:5px}
+ .detail-top .eyebrow{flex:1}
+ .detail-top .expand-sheet{width:auto;font-size:12px}
+}

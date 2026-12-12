@@ -61,7 +61,8 @@ The interactive map shows Japanese rail lines and coverage for JR and private ra
 - **Operator selection** lets you search and combine six JR, 112 non-JR conventional rail, and ten subway operators. All subway operators can also be selected together.
 - **Line groups** cover Shinkansen, main lines, local and other JR lines, private railways, and subways. The 28 main-line groups combine same-name segments across companies and transferred sections while retaining current operators and line colors.
 - **Metropolitan areas** cover 11 regions, using documented central stations and radii to select complete station-to-station segments. Shinkansen lines remain visible in light gray with station details and search available. Leaving the regional view restores normal Shinkansen browsing.
-- **Map comparison** keeps matching lines in their original colors. Other lines appear in `#7A828A` at 80% opacity with the same width, for both line filtering and pass selection. Gray lines are visual references.
+- **Map comparison** keeps matching lines in their original colors. Thin gray reference lines can be strengthened or hidden. Select a route on the map or in the directory to highlight it or isolate it. Gray lines convey no travel entitlement.
+- **Map tools** include three base maps, label density, previous view, full-screen mode and shareable links. Search accepts common Chinese, Japanese and romanized station names.
 - **Operator boundaries** use blue diamonds. Station tooltips and details indicate whether a boundary also limits the selected pass.
 - **Controls** allow one pass at a time. Applying a line filter clears the pass selection, and selecting a pass clears line filters. “All lines” restores the full network and keeps the current map position and zoom. Station names appear as you zoom in. Scroll-wheel, trackpad pinch, and mobile navigation are supported.
 

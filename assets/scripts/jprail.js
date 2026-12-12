@@ -1,11 +1,13 @@
-import {createStationLabels,isCompanyPin} from './jprail-stations.js?v=20261114-junction-diamonds';
+import {createStationLabels,isCompanyPin} from './jprail-stations.js?v=20261212-atlas';
 import {createCamera} from './jprail-camera.js?v=20261206-keep-view';
-import {createStreetMap} from './jprail-basemap.js?v=20261110-touch2';
+import {createStreetMap} from './jprail-basemap.js?v=20261212-atlas';
 import {officialStationPins,companyStationPins,stationAnnotations} from './jprail-boundaries.js?v=20261113-seikan18';
 import {createRailColors,JR_OPERATORS,isSeikanShared} from './jprail-colors.js?v=20261206-subway';
 import {createRouteFilters,createOperatorPicker,ROUTE_GRADES} from './jprail-filters.js?v=20261210-subway-filters';
 import {createSubways} from './jprail-subway.js?v=20261210-subway-filters';
 import {createPassOperatorFilter} from './jprail-pass-filters.js?v=20261206-subway';
+import {createExplorer} from './jprail-explorer.js?v=20261212-atlas';
+import {setupTools,restoreTools} from './jprail-tools.js?v=20261212-atlas';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const GRADES = {
@@ -15,9 +17,14 @@ const GRADES = {
  unclassified:{label:'未分类 / 其他',color:'#343c39'}
 };
 const NATIONAL = [[30.7,129.35],[45.65,145.95]];
-const CONTEXT_INK={color:'#7A828A',opacity:.8};
+const metros={metros:{}};
+let explorer,metroRequest,rangeRequest;
+function loadMetros(){
+ return metroRequest??=json('assets/data/jprail/metro-ranges.json').then(data=>Object.assign(metros,data))
+  .catch(error=>{metroRequest=null;throw error;});
+}
 const state = {passes:[],network:null,overviewNetwork:null,detailNetwork:null,detailStatus:"overview",stations:[],boundaryMarkers:null,companyBoundaries:[],companyStations:[],annotationStations:[],selected:null,active:null,layers:new Map(),passCoverage:[],displayed:[],paintFeatures:[],stationPool:[],pinnedStations:[],basemap:{status:"loading",tiles:0},stationLabels:{count:0,names:[],mode:"主要枢纽"}};
-let map, infra, railRenderer, contextRenderer, stationMarker, stationLabels, camera, streets, toastTimer, detailPromise, renderedBounds, railColors, routeFilters, operatorPicker, facilityColorOverlay, facilityPaintFeatures, homeView=true;
+let map, infra, railRenderer, contextRenderer, stationLabels, camera, streets, toastTimer, detailPromise, renderedBounds, railColors, routeFilters, operatorPicker, facilityColorOverlay, facilityPaintFeatures, homeView=true;
 let subways, matchesPassOperator;
 const geometryBounds=new WeakMap();
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500); }
@@ -33,8 +40,21 @@ export function railColorInfo(feature) {
  const grade=gradeOf(feature),item=GRADES[grade]||GRADES.unclassified;
  return {id:'other:'+grade,label:item.label+'（原等级色）',color:item.color,basis:'未纳入本次铁路公司配色'};
 }
-export function railStyle(feature) {return {color:railColorInfo(feature).color,weight:gradeOf(feature)==='highspeed'?4:3,opacity:1};}
-export function contextStyle(feature){return {...railStyle(feature),...CONTEXT_INK};}
+function scaleWidth(widths){
+ const t=Math.min(2,Math.max(0,(map.getZoom()-6)/4));
+ return widths[0]+Math.min(1,t)*(widths[1]-widths[0])+Math.max(0,t-1)*(widths[2]-widths[1]);
+}
+export function railStyle(feature){
+ const info=railColorInfo(feature);
+ const sizes=gradeOf(feature)==='highspeed'?[2.5,3.5,5]:info.id==='jr'?[1.6,2.5,4]:
+  info.id.startsWith('subway:')?[1.5,2.5,4]:[1.4,2.3,3.5];
+ const compact=state.selected&&state.displayed.length<=4;
+ return {color:info.color,weight:Math.max(compact?3:state.selected?scaleWidth([2.25,3.75,3.75]):0,scaleWidth(sizes)),opacity:1};
+}
+export function contextStyle(feature){
+ const original=$('contextMode').value==='original';
+ return {color:'#7A828A',weight:original?railStyle(feature).weight:scaleWidth([.8,1.3,2]),opacity:original?.8:.36};
+}
 export function matchesRailFilters(feature,grade,operator) {
  return routeFilters.matches(feature,{grade,operators:Array.isArray(operator)?operator:operator?[operator]:[]});
 }
@@ -49,10 +69,20 @@ function clearRouteFilters(){
  $('railOperatorPicker').open=false;$('railResults').parentElement.open=false;
  operatorPicker?.sync();$('railLineField').hidden=true;
 }
-function changeRouteFilters(){
+async function changeRouteFilters(){
+ const metro=$('railMetro').value;
+ if(metro&&!metros.metros[metro]){
+  $('mapState').textContent='读取都市圈区间…';
+  try{await loadMetros();}catch{
+   if($('railMetro').value!==metro)return;
+   $('railMetro').value='';toast('都市圈读取失败，可重新选择重试。');
+  }
+  if(metros.metros[metro]&&$('railMetro').value!==metro)return;
+ }
+
  if(requestsSubway(readRouteFilters()))$('showSubway').checked=true;
  homeView=false;state.selected=null;state.active=null;map.closePopup();
- renderList();renderSelection();renderDetail();updateURL();fitDisplayed();
+ renderList();renderSelection();renderDetail();updateURL();fitDisplayed();updateDetailLevel();
 }
 function outcode([x,y],b) { return (x<b[0]?1:0)|(x>b[2]?2:0)|(y<b[1]?4:0)|(y>b[3]?8:0); }
 // Clip to the declared schematic boundary, never draw a whole long line because
@@ -120,20 +150,36 @@ function setupMap() {
  map.getPane('railContext').style.pointerEvents='none';
  // A continuous zoom scales the previous raster between refreshes. Keep
  // enough real painted margin for a .35-level zoom even at a corner anchor.
- railRenderer=L.canvas({pane:'railRoutes',padding:.3});
+ // Casing uses the projected Leaflet path, preserving the source vertices.
+ const AtlasCanvas=L.Canvas.extend({
+  _fillStroke(ctx,layer){
+   if(this._drawing&&layer.options.opacity&&map.getZoom()>=8){
+    ctx.strokeStyle='rgba(255,255,252,.92)';ctx.lineWidth=layer.options.weight+1.6;ctx.lineJoin=ctx.lineCap='round';ctx.stroke();
+   }
+   L.Canvas.prototype._fillStroke.call(this,ctx,layer);
+  }
+ });
+ railRenderer=new AtlasCanvas({pane:'railRoutes',padding:.3});
  contextRenderer=L.canvas({pane:'railContext',padding:.3});
  state.boundaryMarkers=L.layerGroup().addTo(map);
  infra=L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png',{subdomains:'abc',pane:'railInfrastructure',minZoom:6,maxNativeZoom:19,maxZoom:18,attribution:'<a href="https://www.openrailwaymap.org/">OpenRailwayMap</a> · © <a href="https://www.openstreetmap.org/copyright">OSM</a>'});
  infra.on('tileerror',()=>{if($('infrastructure').checked)toast('在线设施瓦片未能加载，本地线路仍可使用。');});
- $('infrastructure').addEventListener('change',()=>{syncInfrastructure();updateDetailLevel();});
+ $('infrastructure').addEventListener('change',()=>{
+  if($('infrastructure').checked){$('lineFocus')?.click();map.closePopup();}
+  syncInfrastructure();updateDetailLevel();stationLabels?.schedule();
+ });
  $('showSubway').addEventListener('change',()=>{
   map.closePopup();
-  if(stationMarker){map.removeLayer(stationMarker);stationMarker=null;}
   $('stationResults').replaceChildren();
   renderSelection();
   updateURL();
  });
- map.on('zoomend',syncInfrastructure);
+ map.on('zoomend',()=>{
+  for(const layer of state.layers.values())layer.setStyle(railStyle);
+  state.contextLayer?.setStyle(contextStyle);
+  facilityColorOverlay?.setStyle(railStyle);
+  syncInfrastructure();
+ });
  map.on('zoomend',updateDetailLevel);
  map.on('camerarefresh',()=>{if(state.network){
   // Reset an empty renderer, then project each exact visible path once.
@@ -158,7 +204,8 @@ function setupMap() {
  observer.observe(container);
  camera=createCamera(map);
  streets=createStreetMap(map,summary=>{state.basemap=summary;});
- stationLabels=createStationLabels(map,()=>state.stationPool,summary=>{state.stationLabels=summary;$('stationDensity').textContent=`站名：${summary.mode} · ${summary.count} 站${summary.pinnedNames.length?' · 常驻 '+summary.pinnedNames.length+' 站':''}`;},()=>state.annotationStations,()=>state.paintFeatures);
+ stationLabels=createStationLabels(map,()=>state.stationPool,summary=>{state.stationLabels=summary;$('stationDensity').textContent=`站名：${summary.mode} · ${summary.count} 站${summary.pinnedNames.length?' · 常驻 '+summary.pinnedNames.length+' 站':''}`;},()=>state.annotationStations,()=>[...state.layers.values()].flatMap(layer=>layer.getLayers()),railColorInfo);
+ setupTools({map,camera,streets,home:fitHome,fit:()=>state.displayed.length?fitDisplayed():toast('当前无匹配线路'),refresh:()=>renderRoutes(true),redraw:()=>stationLabels.schedule(),toast});
  $('map').closest('.map-frame').querySelector('.rail-legend').addEventListener('toggle',()=>stationLabels.schedule());
  fitHome();
  $('railGrade').addEventListener('change',()=>{$('railLine').value='';changeRouteFilters();});
@@ -175,7 +222,7 @@ function showAllLines() {
  $('showSubway').checked=true;
  clearRouteFilters();$('infrastructure').checked=false;
  if($('railOperatorPicker'))$('railOperatorPicker').open=false;
- map.closePopup();if(stationMarker){map.removeLayer(stationMarker);stationMarker=null;}
+ map.closePopup();
  $('stationSearch').value='';$('stationResults').innerHTML='';
  // Clearing filters and closing the details can change the map's dimensions.
  // Restore the center after those controls have changed layout.
@@ -186,11 +233,13 @@ function showAllLines() {
  updateURL();
 }
 function refreshStationPool() {
- const routes=new Map();for(const f of state.displayed){const p=f.properties;routes.set(p.operator+'|'+p.name,p);}
+ const visible=explorer?.focused(state.displayed)??state.displayed;
+ const routes=new Map();for(const f of visible){const p=f.properties;routes.set(p.operator+'|'+p.name,p);}
  const pass=state.passes.find(p=>p.id===state.selected);
  state.pinnedStations=officialStationPins(pass,state.stations).filter(pin=>subwayVisible()||!subways.forStation(pin.station));
  state.companyStations=companyStationPins(state.companyBoundaries,state.displayed,state.stations);
  state.annotationStations=stationAnnotations(state.pinnedStations,state.companyStations);
+ if(state.isolated)state.annotationStations=state.annotationStations.filter(pin=>routes.has(pin.station[3]+'|'+pin.station[4]));
  state.boundaryMarkers.clearLayers();
  for(const pin of state.annotationStations.filter(pin=>['boundary','terminus'].includes(pin.role)||isCompanyPin(pin))){
   const boundary=pin.role==='boundary',company=pin.boundaryKind==='company';
@@ -242,21 +291,27 @@ function syncInfrastructure() {
  } else if(facilityColorOverlay&&map.hasLayer(facilityColorOverlay))map.removeLayer(facilityColorOverlay);
  state.facilityColorOverlay=facilityColorOverlay;
  $('infrastructureHint').textContent=!subwayVisible()?'设施原图含地铁，已暂停显示':filtered?'原色为匹配线路 · 灰色为其余线路':detailed&&!showDetailed?'放大地图以显示详细设施':'原图含货运、站场、专用与停用设施';
- $('railContextLegend').hidden=!filtered;
+ $('railContextLegend').hidden=!!state.isolated||!filtered||$('contextMode').value==='off';
+ $('railContextLegend').querySelector('i').style.opacity=$('contextMode').value==='original'?.8:.36;
  // The optional raster has its own grade palette and cannot inherit our
  // company colors. Do not show a company legend for that separate layer.
  $('railLegendItems').hidden=showDetailed;
  $('railLegendNote').textContent=showDetailed?'当前显示 OpenRailwayMap 设施原图，叠绘地铁线路色与青函新干线红色。其余设施见原图等级图例。':'JR 普速橙黄色、新干线红色；私铁按运营方、地铁按线路着色。蓝色菱形表示运营局界。';
 }
-function fitDisplayed() {const bounds=L.latLngBounds([]);for(const f of state.displayed)bounds.extend(featureBounds(f));if(bounds.isValid()){for(const pin of state.pinnedStations)bounds.extend([pin.station[1],pin.station[2]]);camera.fitBounds(bounds,{padding:[36,50],maxZoom:12});}}
+function fitDisplayed() {const bounds=L.latLngBounds([]);for(const f of explorer?.focused(state.displayed)??state.displayed)bounds.extend(featureBounds(f));if(bounds.isValid()){if(!state.isolated)for(const pin of state.pinnedStations)bounds.extend([pin.station[1],pin.station[2]]);camera.fitBounds(bounds,{paddingTopLeft:[36,map.getSize().x<=560?96:58],paddingBottomRight:[36,60],maxZoom:12});}}
+function startingFare(pass){
+ const amounts=pass.price?.variants.map(v=>v.amountJPY).filter(Number.isFinite)??[];
+ return amounts.length&&pass.status==='current'?'<span>¥'+Math.min(...amounts).toLocaleString('ja-JP')+' 起</span>':'';
+}
 function renderList() {
   const q=$('passSearch').value.trim().toLocaleLowerCase(),region=$('regionFilter').value,group=$('operatorFilter').value;
   const list=state.passes.filter(p=>(!q||[p.name,p.en,p.issuer,p.scope,...p.regions].join(' ').toLocaleLowerCase().includes(q))&&(!region||p.regions.includes(region))&&(!group||matchesPassOperator(p,group))&&($('showEnded').checked||p.status==='current'));
   $('resultCount').textContent=`${list.length} 种匹配票券`;
-  $('passList').innerHTML=list.length?list.map(p=>`<button type="button" class="pass-card ${state.selected===p.id?'selected':''}" data-pass="${p.id}" aria-pressed="${state.selected===p.id}" style="--pass-color:#26746c"><span class="card-top"><span>${esc(p.issuer)}</span>${p.status==='ended'?'<span class="badge">已停售 / 已结束</span>':''}${p.domestic?'<span class="badge">不限国籍</span>':''}${p.audit?.status==='partial'?'<span class="badge">范围待核</span>':''}</span><h3>${esc(p.name)}</h3><p class="english">${esc(p.en)}</p><span class="card-bottom"><strong>${esc(duration(p))}</strong><span>${esc(p.regions.slice(0,2).join(' · '))} <span class="card-arrow">↗</span></span></span></button>`).join(''):'<p class="no-results">没有匹配的票券。可试试地区、运营商或勾选历史票券。</p>';
+  $('passList').innerHTML=list.length?list.map(p=>`<button type="button" class="pass-card ${state.selected===p.id?'selected':''}" data-pass="${p.id}" aria-pressed="${state.selected===p.id}" style="--pass-color:#26746c"><span class="card-top"><span>${esc(p.issuer)}</span>${p.status==='ended'?'<span class="badge">已停售 / 已结束</span>':''}${p.domestic?'<span class="badge">不限国籍</span>':''}${p.audit?.status==='partial'?'<span class="badge">范围待核</span>':''}</span><h3>${esc(p.name)}</h3><p class="english">${esc(p.en)}</p><span class="card-bottom"><strong>${esc(duration(p))}${startingFare(p)}</strong><span>${esc(p.regions.slice(0,2).join(' · '))} <span class="card-arrow">↗</span></span></span></button>`).join(''):'<p class="no-results">没有匹配的票券。可试试地区、运营商或勾选历史票券。</p>';
 }
 function updateURL() {
  const url=new URL(location.href);url.searchParams.delete('passes');
+ for(const key of ['view','contextMode','densityMode','baseMode','names','focus','only','facilities'])url.searchParams.delete(key);
  const filter=readRouteFilters();
  for(const [name,value] of [['pass',state.selected],['grade',filter.grade],['line',filter.line],['metro',filter.metro]])value?url.searchParams.set(name,value):url.searchParams.delete(name);
  if(subwayVisible())url.searchParams.delete('subway');else url.searchParams.set('subway','off');
@@ -300,38 +355,48 @@ function renderRoutes(force=false) {
  renderedBounds=detail?view.pad(.35):null;state.paintBounds=renderedBounds;
  for(const layer of state.layers.values())map.removeLayer(layer);state.layers.clear();
  if(state.contextLayer){map.removeLayer(state.contextLayer);state.contextLayer=null;}
- const context=Boolean(state.selected||routeFilters.active(readRouteFilters()));
+ const context=!state.isolated&&$('contextMode').value!=='off'&&Boolean(state.selected||routeFilters.active(readRouteFilters()));
  const network=visibleNetwork(state.network.features);
  const background=context?(detail?network.filter(f=>featureBounds(f).intersects(renderedBounds)):network):[];
  const limits=renderedBounds&&[renderedBounds.getWest(),renderedBounds.getSouth(),renderedBounds.getEast(),renderedBounds.getNorth()];
  state.paintContextFeatures=detail?background.map(f=>windowFeature(f,limits)):background;
  if(context)state.contextLayer=L.geoJSON({type:'FeatureCollection',features:state.paintContextFeatures},{pane:'railContext',renderer:contextRenderer,smoothFactor:detail?.15:1,style:contextStyle,interactive:false}).addTo(map);
- const features=detail?state.displayed.filter(f=>featureBounds(f).intersects(renderedBounds)):state.displayed;
+ const visible=explorer?.focused(state.displayed)??state.displayed;
+ const features=detail?visible.filter(f=>featureBounds(f).intersects(renderedBounds)):visible;
  const pass=state.passes.find(p=>p.id===state.selected);
  const b=renderedBounds;state.paintFeatures=detail?features.map(f=>windowFeature(f,[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()])):features;
- const layer=L.geoJSON({type:'FeatureCollection',features:state.paintFeatures},{pane:'railRoutes',renderer:railRenderer,smoothFactor:detail?.15:1,style:railStyle,onEachFeature:(f,l)=>{const source=f.sourceFeature||f;l.feature=source;l.bindPopup(linePopup(source,Boolean(pass)));}}).addTo(map);
- state.layers.set(pass?.id||'filtered',layer);syncInfrastructure();
+ const rank=f=>gradeOf(f)==='highspeed'?2:subways.forFeature(f)?1:0;
+ const ordered=[...state.paintFeatures].sort((a,b)=>rank(a)-rank(b));
+ const layer=L.geoJSON({type:'FeatureCollection',features:ordered},{pane:'railRoutes',renderer:railRenderer,smoothFactor:detail?.15:1,style:railStyle,interactive:false,onEachFeature:(f,l)=>{l.feature=f.sourceFeature||f;}}).addTo(map);
+ state.layers.set(pass?.id||'filtered',layer);syncInfrastructure();explorer?.repaint();
 }
 async function updateDetailLevel() {
  if(!state.network)return;
  const wanted=map.getZoom()>=10;
- if(wanted&&!state.detailNetwork) {
+ const pass=state.passes.find(p=>p.id===state.selected);
+ const needsRanges=pass?.overviewRouteFeatures&&!pass.detailRouteFeatures;
+ if(wanted&&(!state.detailNetwork||needsRanges)){
   $('lineDetailStatus').textContent='精细线路载入中…';
-  if(!detailPromise)detailPromise=Promise.all([json('assets/data/jprail/network-detail.geojson'),json('assets/data/jprail/pass-ranges-detail.json')]).then(([network,ranges])=>{
-   state.detailNetwork=network;
-   for(const p of state.passes)if(ranges[p.id]){p.detailRouteFeatures=ranges[p.id].features;p.detailRouteStationKeys=new Set(ranges[p.id].stationKeys);}
-  }).catch(()=>{detailPromise=null;$('lineDetailStatus').textContent='精细线路读取失败，缩放后重试';});
-  await detailPromise;
-  if(!state.detailNetwork)return;
+  detailPromise??=json('assets/data/jprail/network-detail.geojson').then(n=>state.detailNetwork=n)
+   .catch(err=>{detailPromise=null;throw err;});
+  if(needsRanges)rangeRequest??=json('assets/data/jprail/pass-ranges-detail.json').then(ranges=>{
+   for(const p of state.passes)if(ranges[p.id]){
+    p.detailRouteFeatures=ranges[p.id].features;p.detailRouteStationKeys=new Set(ranges[p.id].stationKeys);
+   }
+  }).catch(err=>{rangeRequest=null;throw err;});
+  try{await Promise.all([detailPromise,needsRanges?rangeRequest:null]);}
+  catch{if(map.getZoom()>=10)$('lineDetailStatus').textContent='精细线路读取失败，缩放后重试';return;}
+  if(pass?.id!==(state.selected||undefined))return;
  }
  const useDetail=map.getZoom()>=10&&Boolean(state.detailNetwork),next=useDetail?'detail':'overview';
  $('lineDetailStatus').textContent=useDetail?'线路：原始精细轨迹':'线路：全国概览';
- if(state.detailStatus===next)return;
+ if(state.detailStatus===next&&(!useDetail||!pass?.detailRouteFeatures||pass.routeFeatures===pass.detailRouteFeatures))return;
  state.detailStatus=next;state.network=useDetail?state.detailNetwork:state.overviewNetwork;
- for(const p of state.passes)if(p.overviewRouteFeatures){p.routeFeatures=useDetail?p.detailRouteFeatures:p.overviewRouteFeatures;p.routeStationKeys=useDetail?p.detailRouteStationKeys:p.overviewRouteStationKeys;}
- renderSelection();
+ for(const p of state.passes)if(p.overviewRouteFeatures){p.routeFeatures=useDetail&&p.detailRouteFeatures?p.detailRouteFeatures:p.overviewRouteFeatures;p.routeStationKeys=useDetail&&p.detailRouteStationKeys?p.detailRouteStationKeys:p.overviewRouteStationKeys;}
+ renderSelection(true);
 }
-function renderSelection() {
+function renderSelection(keepFocus=false) {
+ if(!keepFocus)explorer?.reset();
  const pass=state.passes.find(p=>p.id===state.selected),filter=readRouteFilters();state.routeFilters=filter;
  $('selectedPasses').innerHTML=pass?`<button class="selected-chip" type="button" data-focus="${pass.id}" style="--pass-color:#26746c">${esc(pass.name)}</button>`:`<span>${routeFilters?.active(filter)?'线路浏览 · 不叠加 Pass':'全国客运铁路'}</span>`;
  $('clearSelection').hidden=!state.selected;
@@ -341,17 +406,19 @@ function renderSelection() {
  state.displayed=features;renderColorLegend(features);refreshStationPool();
  renderRoutes(true);
  const metro=routeFilters.metros.get(filter.metro),family=routeFilters.families.get(filter.line);
- const title=pass?pass.name:family?family.label:metro?metro.label+'铁路':'全国客运铁路';
+ const title=pass?pass.name:[metro?.label,family?.label||ROUTE_GRADES[filter.grade]].filter(Boolean).join(' · ')||'全国客运铁路';
  const hiddenSubway=!subwayVisible()&&(pass?.subwayCities?.length||requestsSubway(filter));
- $('mapState').textContent=`${title} · ${hiddenSubway?'地铁已隐藏':features.length+' 个匹配线路组'+(features.length?'':'，请调整筛选条件')}`;
- const groups=new Map();for(const f of features){
-  const subway=subways.forFeature(f);
-  const op=railColors.operatorOf(f.properties.operator),family=routeFilters.familyOf(f),id=subway?.id??family?.id??(op+'|'+f.properties.name);
-  if(!groups.has(id))groups.set(id,{label:subway?.name??family?.label??f.properties.name,operators:new Set()});
-  groups.get(id).operators.add(subway?.operator??JR_OPERATORS[op]??op);
+ $('mapState').textContent=`${title} · ${hiddenSubway?'地铁已隐藏':features.length+' 个匹配线路组'+(features.length?'':filter.metro&&filter.grade==='highspeed'?'，都市圈不含新干线，请调整筛选条件':'，请调整筛选条件')}`;
+ explorer?.directory(features);
+ if(filter.operators.length){
+  const holder=$('selectedPasses');holder.replaceChildren();
+  for(const op of filter.operators){
+   const chip=document.createElement('button');chip.className='selected-chip';
+   chip.textContent=(JR_OPERATORS[op]||subways.operatorLabels.get(op)||op)+' ×';
+   chip.onclick=()=>{operatorPicker.set(filter.operators.filter(other=>other!==op));changeRouteFilters();};
+   holder.append(chip);
+  }
  }
- $('railResults').innerHTML=[...groups.values()].sort((a,b)=>a.label.localeCompare(b.label,'ja')).map(g=>`<span class="rail-result-line"><strong>${esc(g.label)}</strong><small>${esc([...g.operators].join(' · '))}</small></span>`).join('')||'<span>没有匹配线路</span>';
- $('railResults').parentElement.querySelector('summary').textContent=`匹配线路 · ${groups.size}`;
  $('clearRailFilters').hidden=!routeFilters.active(filter);
  $('railLineField').hidden=filter.grade!=='main';
  const notes=[];
@@ -368,14 +435,15 @@ function fitPass(id) {
  else toast(state.passCoverage.length?'请开启「显示地铁」以定位本券范围。':'当前 Pass 没有已记录的匹配线路。');
 }
 function showPass(id,fit=true) {
+ map.closePopup();
  clearRouteFilters();if($('railOperatorPicker'))$('railOperatorPicker').open=false;
  if(fit&&state.passes.find(pass=>pass.id===id)?.subwayCities?.length)$('showSubway').checked=true;
- homeView=false;state.selected=id;state.active=id;renderSelection();renderList();renderDetail();updateURL();if(fit)fitPass(id);
+ homeView=false;state.selected=id;state.active=id;renderSelection();renderList();renderDetail();updateURL();if(fit)fitPass(id);updateDetailLevel();
  if(fit&&matchMedia('(max-width:960px)').matches)requestAnimationFrame(()=>{
   if(state.selected===id&&state.active===id)$('map').closest('.map-frame').scrollIntoView({block:'start',behavior:'auto'});
  });
 }
-function removePass(id) {state.selected=null;state.active=null;renderSelection();renderList();renderDetail();updateURL();}
+function removePass(id) {map.closePopup();state.selected=null;state.active=null;renderSelection();renderList();renderDetail();updateURL();}
 function renderPinnedStops(p) {
  const info=p.stationPins;if(!info)return '';
  const pins=info.stations,company=pins.filter(pin=>pin.boundaryKind==='company');
@@ -403,10 +471,21 @@ function renderDetail() {
  // ResizeObserver would fit against the old, wider map and clip the range.
  if(changed)map.invalidateSize({pan:false});
  if(!p){$('passDetail').innerHTML='';return;}
+ panel.classList.remove('expanded');panel.scrollTop=0;
  const routes=state.passCoverage.length;
  const scopeLink=p.scopeSource?`<p class="detail-sources"><a href="${esc(p.scopeSource)}" target="_blank" rel="noopener">官方适用范围图 ↗</a></p>`: '';
- $('passDetail').innerHTML=`<div class="detail-top"><span class="eyebrow">${esc(p.issuer)}</span><button id="closeDetail" type="button" aria-label="收起详情">×</button></div><h2>${esc(p.name)}</h2><p class="detail-en">${esc(p.en)}</p><div class="detail-duration"><span class="duration-value">${esc(duration(p))}</span><span class="duration-copy">${p.continuous?'连续使用':'可非连续使用'}<br>时间以日本当地为准</span></div>${renderAudit(p)}${renderPrice(p)}<span class="precision-tag">范围示意 · 非精确票券适用图</span>${p.status==='ended'?'<p class="ended-note">此产品已停售或当季已结束，请勿将历史资料当作当前可购票券。</p>':''}<div class="route-count">票券范围 ${routes} 个运营商 / 线路组 · <button class="detail-fit" type="button" id="fitPass">定位范围</button> · <button class="detail-fit" type="button" id="removePass">移除</button></div>${renderPinnedStops(p)}${renderCompanyStops()}<section class="detail-section"><h3>可乘铁路范围</h3><p>${esc(p.scope)}</p>${p.note?`<p>${esc(p.note)}</p>`:''}</section><section class="detail-section"><h3>适用列车</h3><p>${esc(p.trains)}</p></section>${p.exceptions.length?`<section class="detail-section restriction-box"><h3>乘车前，留意这些限制</h3><ul>${p.exceptions.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></section>`:''}<section class="detail-section"><h3>销售与使用时间</h3><dl class="detail-period"><div><dt>销售 / 兑换</dt><dd>${esc(p.sales)}</dd></div><div><dt>使用期间</dt><dd>${esc(p.use)}</dd></div><div><dt>购买资格</dt><dd>${esc(p.eligibility)}</dd></div></dl></section><section class="detail-section"><h3>估算有效期</h3><div class="date-check"><label class="sr-only" for="startDate">起始日期</label><input type="date" id="startDate" value="${currentDateJST()}"><label class="sr-only" for="durationChoice">有效时长</label><select id="durationChoice">${p.durations.map((d,i)=>`<option value="${i}">${esc(typeof d==='number'?d+' 日':d)}</option>`).join('')}</select></div><p class="date-result" id="dateResult"></p><p style="font-size:9px;color:#6d7c78">仅计算日历有效期，不代表有票或符合购买资格。</p></section><section class="detail-section"><h3>附带权益</h3><p>${esc(p.extras)}</p></section><a class="official-link" href="${esc(p.source)}" target="_blank" rel="noopener">官方产品 ↗</a>${scopeLink}<p class="detail-sources">来源核查：${esc(p.checked)}</p>`;
+ $('passDetail').innerHTML=`<div class="detail-top"><span class="eyebrow">${esc(p.issuer)}</span><button class="expand-sheet" id="expandDetail" aria-expanded="false">展开详情</button><button id="closeDetail" type="button" aria-label="收起详情">×</button></div><h2>${esc(p.name)}</h2><p class="detail-en">${esc(p.en)}</p><div class="detail-duration"><span class="duration-value">${esc(duration(p))}</span><span class="duration-copy">${p.continuous?'连续使用':'可非连续使用'}<br>时间以日本当地为准</span></div><span class="precision-tag">范围示意 · 非精确票券适用图</span>${p.status==='ended'?'<p class="ended-note">此产品已停售或当季已结束，请勿将历史资料当作当前可购票券。</p>':''}<div class="route-count">票券范围 ${routes} 个运营商 / 线路组 · <button class="detail-fit" type="button" id="fitPass">定位范围</button> · <button class="detail-fit" type="button" id="removePass">移除</button></div>${renderPinnedStops(p)}${renderCompanyStops()}<section class="detail-section"><h3>可乘铁路范围</h3><p>${esc(p.scope)}</p>${p.note?`<p>${esc(p.note)}</p>`:''}</section><section class="detail-section"><h3>适用列车</h3><p>${esc(p.trains)}</p></section>${p.exceptions.length?`<section class="detail-section restriction-box"><h3>乘车前，留意这些限制</h3><ul>${p.exceptions.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></section>`:''}${renderAudit(p)}${renderPrice(p)}<section class="detail-section"><h3>销售与使用时间</h3><dl class="detail-period"><div><dt>销售 / 兑换</dt><dd>${esc(p.sales)}</dd></div><div><dt>使用期间</dt><dd>${esc(p.use)}</dd></div><div><dt>购买资格</dt><dd>${esc(p.eligibility)}</dd></div></dl></section><section class="detail-section"><h3>估算有效期</h3><div class="date-check"><label class="sr-only" for="startDate">起始日期</label><input type="date" id="startDate" value="${currentDateJST()}"><label class="sr-only" for="durationChoice">有效时长</label><select id="durationChoice">${p.durations.map((d,i)=>`<option value="${i}">${esc(typeof d==='number'?d+' 日':d)}</option>`).join('')}</select></div><p class="date-result" id="dateResult"></p><p style="font-size:9px;color:#6d7c78">仅计算日历有效期，不代表有票或符合购买资格。</p></section><section class="detail-section"><h3>附带权益</h3><p>${esc(p.extras)}</p></section><a class="official-link" href="${esc(p.source)}" target="_blank" rel="noopener">官方产品 ↗</a>${scopeLink}<p class="detail-sources">来源核查：${esc(p.checked)}</p>`;
+ const routesButton=document.createElement('button');
+ routesButton.textContent='查看适用线路';routesButton.className='detail-fit';
+ routesButton.onclick=()=>{if($('filterToggle').getAttribute('aria-expanded')==='false')$('filterToggle').click();const menu=$('railResults').parentElement;menu.open=true;menu.scrollIntoView({block:'center'});$('routeQuery').focus();};
+ $('passDetail').querySelector('.route-count').append(' · ',routesButton);
  $('passDetail').querySelectorAll('[data-boundary]').forEach(button=>button.onclick=()=>{const pin=state.pinnedStations.find(p=>p.name===button.dataset.boundary);if(!pin)return;camera.setView([pin.station[1],pin.station[2]],13,()=>{map.closePopup();L.popup().setLatLng([pin.station[1],pin.station[2]]).setContent(`<strong>${esc(pin.name)}</strong><br>${esc(pin.note)}`).openOn(map);});});
+ $('expandDetail').onclick=()=>{
+  const expanded=panel.classList.toggle('expanded');
+  $('expandDetail').setAttribute('aria-expanded',expanded);
+  $('expandDetail').textContent=expanded?'收起详情':'展开详情';
+  panel.scrollIntoView({block:'start'});
+ };
  $('closeDetail').onclick=()=>{state.active=null;renderDetail();};
  $('passDetail').querySelectorAll('[data-junction]').forEach(button=>button.onclick=()=>{const pin=state.companyStations.find(p=>p.name===button.dataset.junction);if(pin)camera.setView([pin.station[1],pin.station[2]],13,()=>L.popup().setLatLng([pin.station[1],pin.station[2]]).setContent(`<strong>${esc(pin.name)}</strong><br>${esc(pin.note)}`).openOn(map));});
  $('fitPass').onclick=()=>fitPass(p.id);$('removePass').onclick=()=>removePass(p.id);
@@ -426,22 +505,6 @@ function renderDate(p) {
  if(p.useEnd&&end>p.useEnd)$('dateResult').textContent+='，超出已记录使用截止日。';
  if(p.seasons&&!p.seasons.some(s=>start>=s.start&&end<=s.end))$('dateResult').textContent+='，不在已公布季节的使用期内。';
 }
-function setupStationSearch() {
- const aliases={'东京':'東京','大阪':'大阪','京都':'京都','札幌':'札幌','横滨':'横浜','名古屋':'名古屋','广岛':'広島','福冈':'博多','新宿':'新宿','镰仓':'鎌倉'};
- $('stationSearch').addEventListener('input',()=>{
-  const raw=$('stationSearch').value.trim(),q=aliases[raw]||raw;
-  if(!q){$('stationResults').innerHTML='';return;}
-  const result=state.stations.map((s,i)=>({s,i})).filter(({s})=>(subwayVisible()||!subways.forStation(s))&&(s[0].includes(q)||s[4].includes(q))).sort((a,b)=>Number(b.s[0]===q)-Number(a.s[0]===q)).slice(0,8);
-  $('stationResults').innerHTML=result.length?result.map(({s,i})=>`<button type="button" data-station="${i}">${esc(s[0])}<small>${esc(s[3])} · ${esc(s[4])}</small></button>`).join(''):'<button type="button" disabled>未找到车站；可尝试日文站名</button>';
- });
- $('stationResults').addEventListener('click',e=>{
-  const b=e.target.closest('[data-station]');if(!b)return;const s=state.stations[Number(b.dataset.station)];camera.setView([s[1],s[2]],13,()=>{
-  if(stationMarker)map.removeLayer(stationMarker);stationMarker=L.circleMarker([s[1],s[2]],{radius:6,color:'#193c3f',fillColor:'#fffefa',fillOpacity:1,weight:2}).addTo(map).bindPopup(`<strong>${esc(s[0])}</strong><br>${esc(s[3])} · ${esc(s[4])}`).openPopup();$('stationResults').innerHTML='';$('stationSearch').value=s[0];
-  });
- });
- $('stationSearch').addEventListener('keydown',e=>{if(e.key==='Escape')$('stationResults').innerHTML='';if(e.key==='Enter')$('stationResults').querySelector('button:not([disabled])')?.click();});
- document.addEventListener('click',e=>{if(!e.target.closest('.station-search'))$('stationResults').innerHTML='';});
-}
 async function json(path) {const r=await fetch(path,{cache:'no-cache'});if(!r.ok)throw new Error(`${r.status}`);return r.json();}
 async function start() {
  if(!window.L){$('mapState').textContent='地图组件加载失败，请刷新页面。';return;}setupMap();
@@ -451,16 +514,16 @@ async function start() {
  $('clearSelection').onclick=()=>removePass(state.selected);
  $('aboutBtn').onclick=()=>$('aboutDialog').showModal();$('closeAbout').onclick=()=>$('aboutDialog').close();
  try {
- const [catalog,network,land,ranges,palette,companies,filterData,metroRanges,subwayLines,subwayPasses,subwayRanges]=await Promise.all([
+ const [catalog,network,land,ranges,palette,companies,filterData,subwayLines,subwayPasses,subwayRanges]=await Promise.all([
   json('assets/data/jprail/passes.json'),json('assets/data/jprail/network.geojson'),json('assets/data/jprail/japan.geojson'),
   json('assets/data/jprail/pass-ranges.json'),json('assets/data/jprail/operator-colors.json'),json('assets/data/jprail/company-boundaries.json'),
-  json('assets/data/jprail/line-filters.json'),json('assets/data/jprail/metro-ranges.json'),json('assets/data/jprail/subway-lines.json'),
+  json('assets/data/jprail/line-filters.json'),json('assets/data/jprail/subway-lines.json'),
   json('assets/data/jprail/subway-passes.json'),json('assets/data/jprail/subway-pass-ranges.json'),
  ]);
  state.companyBoundaries=companies.boundaries;
   state.palette=palette;railColors=createRailColors(palette);
   subways=createSubways(subwayLines);
-  routeFilters=createRouteFilters(filterData,railColors,metroRanges,subways);
+  routeFilters=createRouteFilters(filterData,railColors,metros,subways);
   operatorPicker=createOperatorPicker($('railOperator'),$('railOperatorPicker'),railColors,network,subways,changeRouteFilters);
   for(const pass of catalog.passes)if(ranges[pass.id]){pass.routeFeatures=pass.overviewRouteFeatures=ranges[pass.id].features;pass.routeStationKeys=pass.overviewRouteStationKeys=new Set(ranges[pass.id].stationKeys);pass.routeOverridesOnly=Boolean(ranges[pass.id].partial);pass.routeFeatureKeys=new Set(pass.routeFeatures.map(f=>f.properties.operator+'|'+f.properties.name));}
   for(const pass of catalog.passes)if(pass.subwaySystemIds){
@@ -490,6 +553,10 @@ async function start() {
   for(const region of regions){const option=document.createElement('option');option.value=region;option.textContent=region;$('regionFilter').append(option);}
   renderList();
   const params=new URLSearchParams(location.search);
+  explorer=createExplorer({map,camera,state,subways,railColors,routeFilters,railColorInfo,featureBounds,linePopup,esc,changeRouteFilters,operatorPicker,redraw:()=>{renderRoutes(true);refreshStationPool();}});
+  if(routeFilters.metros.has(params.get('metro'))){
+   try{await loadMetros();}catch{params.delete('metro');toast('都市圈读取失败，请重新选择。');}
+  }
   $('showSubway').checked=params.get('subway')!=='off';
   if([...$('railGrade').options].some(x=>x.value===params.get('grade')))$('railGrade').value=params.get('grade');
   operatorPicker.restore(params.getAll('operator'),params.getAll('excludeOperator'));
@@ -499,12 +566,20 @@ async function start() {
   if(!routeFilters.active(readRouteFilters())&&state.passes.some(p=>p.id===id))showPass(id,false);else renderSelection();
   updateURL();
   if(state.selected||routeFilters.active(readRouteFilters())){homeView=false;fitDisplayed();}
-  updateDetailLevel();
+  restoreTools(params,camera);explorer.restore(params);updateDetailLevel();
   window.JPRail={state,map,camera,streets,windowFeature,coverageFeatures,gradeOf,railStyle,contextStyle,railColorInfo,railColors,routeFilters,matchesRailFilters,subways};
 
  } catch(e) {$('passList').innerHTML='<p class="no-results">数据加载失败，请刷新页面或检查本地文件是否完整。</p>';$('resultCount').textContent='目录读取失败';$('mapState').textContent='铁路数据加载失败；在线设施图仍可浏览';console.error('JPRail data load:',e);}
- try{state.stations=await json('assets/data/jprail/stations.json');refreshStationPool();}catch{$('stationSearch').placeholder='车站数据暂不可用';}
- setupStationSearch();
+ try{state.stations=await json('assets/data/jprail/stations.json');refreshStationPool();
+  explorer?.indexStations();
+  if(state.active){
+   const panel=$('detailPanel'),top=panel.scrollTop,expanded=panel.classList.contains('expanded');
+   const date=$('startDate').value,choice=$('durationChoice').value;
+   renderDetail();$('startDate').value=date;$('durationChoice').value=choice;$('startDate').dispatchEvent(new Event('change'));
+   if(expanded){panel.classList.add('expanded');$('expandDetail').setAttribute('aria-expanded','true');$('expandDetail').textContent='收起详情';}
+   panel.scrollTop=top;
+  }
+ }catch(error){$('stationSearch').placeholder='车站数据暂不可用';console.warn(error);}
 }
 
 start();

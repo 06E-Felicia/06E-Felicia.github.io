@@ -10,7 +10,7 @@ export function isMajorStation(s) {
 const outerPin=pin=>pin&&['boundary','terminus'].includes(pin.role);
 export const isCompanyPin=pin=>Boolean(pin&&(pin.boundaryKind==='company'||pin.companyJunction||pin.role==='company'));
 const pinColor=pin=>isCompanyPin(pin)?'#116979':pin.role==='restriction'?'#986321':pin.role==='terminus'?'#405859':'#126958';
-const lineBounds=new WeakMap();
+const compare=new Intl.Collator('ja').compare;
 const cells=box=>{const out=[];for(let x=Math.floor(box[0]/64);x<=Math.floor(box[2]/64);x++)for(let y=Math.floor(box[1]/64);y<=Math.floor(box[3]/64);y++)out.push(x+','+y);return out;};
 function crossesBox([ax,ay,bx,by],box) {
  let start=0,end=1;
@@ -22,17 +22,12 @@ function crossesBox([ax,ay,bx,by],box) {
 }
 // Keep label halos and framed key-station names off railway strokes. Testing
 // actual segments also avoids treating a large line bounding box as occupied.
-function railCollisionIndex(map,features) {
- const grid=new Map(),bounds=map.getBounds().pad(.05),view=[bounds.getWest(),bounds.getSouth(),bounds.getEast(),bounds.getNorth()],size=map.getSize();
- for(const f of features) {
-  const lines=f.geometry.type==='LineString'?[f.geometry.coordinates]:f.geometry.coordinates;
-  for(const line of lines) {
-   if(!lineBounds.has(line))lineBounds.set(line,line.reduce((b,p)=>[Math.min(b[0],p[0]),Math.min(b[1],p[1]),Math.max(b[2],p[0]),Math.max(b[3],p[1])],[Infinity,Infinity,-Infinity,-Infinity]));
-   const b=lineBounds.get(line);if(b[2]<view[0]||b[0]>view[2]||b[3]<view[1]||b[1]>view[3])continue;
-   // Collision detection needs pixel precision, not thousands of coincident
-   // survey vertices. The two-pixel guard below covers this .5px tolerance;
-   // the actual painted railway always keeps every detailed source vertex.
-   const points=L.LineUtil.simplify(line.map(p=>map.latLngToContainerPoint([p[1],p[0]])),.5);
+// Reuse the exact clipped screen paths already projected by Leaflet.
+function railCollisionIndex(map,layers) {
+ const grid=new Map(),size=map.getSize(),delta=map.layerPointToContainerPoint(L.point(0,0));
+ for(const layer of layers) {
+  for(const part of layer._parts||[]) {
+   const points=part.map(p=>p.add(delta));
    for(let i=1;i<points.length;i++) {
     const p=points[i-1],q=points[i];if(Math.max(p.x,q.x)<-8||Math.min(p.x,q.x)>size.x+8||Math.max(p.y,q.y)<-8||Math.min(p.y,q.y)>size.y+8)continue;
     const segment=[p.x,p.y,q.x,q.y],box=[Math.max(-8,Math.min(p.x,q.x)),Math.max(-8,Math.min(p.y,q.y)),Math.min(size.x+8,Math.max(p.x,q.x)),Math.min(size.y+8,Math.max(p.y,q.y))];
@@ -42,7 +37,7 @@ function railCollisionIndex(map,features) {
  }
  return box=>{const padded=[box[0]-2,box[1]-2,box[2]+2,box[3]+2];return cells(padded).some(key=>(grid.get(key)||[]).some(segment=>crossesBox(segment,padded)));};
 }
-export function createStationLabels(map,getStations,onRender,getPins=()=>[],getRails=()=>[]) {
+export function createStationLabels(map,getStations,onRender,getPins=()=>[],getLayers=()=>[],colorInfo) {
  const Labels=L.Layer.extend({
   onAdd(m) {
    this.canvas=L.DomUtil.create('canvas','station-label-canvas leaflet-zoom-animated',m.getPane('railStations'));
@@ -60,26 +55,35 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
   },
   draw() {
    const started=performance.now(),pool=getStations(),pins=getPins();
-   if(pool!==this.pool||pins!==this.pins) {
+   const density=document.getElementById('densityMode').value;
+   const hubsOnly=map.getZoom()<(density==='sparse'?12:density==='dense'?6:7)||density==='off';
+   if(pool!==this.pool||pins!==this.pins||hubsOnly!==this.hubsOnly) {
+    this.hubsOnly=hubsOnly;
     this.pool=pool;this.pins=pins;this.sortBuilds++;
-    const pinNames=new Set(pins.map(p=>p.station[0]));
-    this.items=[...pins.map(pin=>({s:pin.station,pin,hub:true,major:isMajorStation(pin.station)})),...pool.filter(s=>!pinNames.has(s[0])).map(s=>({s,hub:isMajorStation(s)||Boolean(s.metroEnd),major:isMajorStation(s),pin:null}))]
-     .sort((a,b)=>({boundary:3,restriction:2,terminus:1}[b.pin?.role]||0)-({boundary:3,restriction:2,terminus:1}[a.pin?.role]||0)||Number(Boolean(b.pin))-Number(Boolean(a.pin))||Number(b.hub)-Number(a.hub)||(HUBS.get(a.s[0])??999)-(HUBS.get(b.s[0])??999)||a.s[0].localeCompare(b.s[0],'ja'));
+    const pinned=new Map(pins.map(p=>[p.station[0],p.station]));
+    const available=pool.filter(s=>{
+     if(hubsOnly&&!isMajorStation(s)&&!s.metroEnd)return false;
+     const t=pinned.get(s[0]);return !t||Math.hypot(s[1]-t[1],(s[2]-t[2])*.82)>=.0055;
+    });
+    this.items=[...pins.map(pin=>({s:pin.station,pin,hub:true,major:isMajorStation(pin.station)})),...available.map(s=>({s,hub:isMajorStation(s)||Boolean(s.metroEnd),major:isMajorStation(s),pin:null}))]
+     .sort((a,b)=>({boundary:3,restriction:2,terminus:1}[b.pin?.role]||0)-({boundary:3,restriction:2,terminus:1}[a.pin?.role]||0)||Number(Boolean(b.pin))-Number(Boolean(a.pin))||Number(b.hub)-Number(a.hub)||(HUBS.get(a.s[0])??999)-(HUBS.get(b.s[0])??999)||compare(a.s[0],b.s[0]));
    }
-   const size=map.getSize(),ratio=Math.min(devicePixelRatio||1,2),z=map.getZoom(),all=z>=16,emphasizeHubs=z<12,bounds=map.getBounds();
+   const size=map.getSize(),ratio=Math.min(devicePixelRatio||1,2),z=map.getZoom(),all=z>=(density==="dense"?14:16)&&density!=="sparse"&&density!=="off",emphasizeHubs=z<12,bounds=map.getBounds();
    const canvas=this.canvas;canvas.width=size.x*ratio;canvas.height=size.y*ratio;canvas.style.width=size.x+'px';canvas.style.height=size.y+'px';
    L.DomUtil.setPosition(canvas,map.containerPointToLayerPoint([0,0]));
    this.anchor=map.containerPointToLatLng([0,0]);this.drawZoom=z;
    const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);ctx.textBaseline='middle';ctx.lineJoin='round';
    const anchors=new Map(),anchorGap=z<9?28:z<12?22:12;
    const nearAnchor=p=>{const x=Math.floor(p.x/anchorGap),y=Math.floor(p.y/anchorGap);for(let i=x-1;i<=x+1;i++)for(let j=y-1;j<=y+1;j++)if((anchors.get(i+','+j)||[]).some(q=>Math.hypot(p.x-q.x,p.y-q.y)<anchorGap))return true;return false;};
-   const occupied=new Map(),names=[],texts=[],pinnedNames=[],boundaryNames=[],companyNames=[],pinnedBoxes=[],dots=new Set(),crossesRail=railCollisionIndex(map,getRails());
+   const occupied=new Map(),names=[],texts=[],pinnedNames=[],boundaryNames=[],companyNames=[],pinnedBoxes=[],targets=[],dots=new Map(),layers=getLayers(),crossesRail=railCollisionIndex(map,layers);
    // One symbol per visible station complex, even when several platforms or
    // companies share its name. These come only from the currently allowed
    // station pool; selecting a pass never introduces out-of-range hubs.
    const majorStations=new Map(),majorSymbols=[],majorLabelNames=[];
    for(const item of this.items)if(emphasizeHubs&&item.major&&!outerPin(item.pin)&&!isCompanyPin(item.pin)&&!majorStations.has(item.s[0])&&bounds.contains([item.s[1],item.s[2]])) {
-    majorStations.set(item.s[0],item);const p=map.latLngToContainerPoint([item.s[1],item.s[2]]);
+    const p=map.latLngToContainerPoint([item.s[1],item.s[2]]);
+    if(z<8&&majorSymbols.some(m=>Math.hypot(m.x-p.x,m.y-p.y)<(z<7?28:16)))continue;
+    majorStations.set(item.s[0],item);
     majorSymbols.push({name:item.s[0],x:p.x,y:p.y,radius:5.4});
    }
    const pinSymbols=pins.filter(pin=>outerPin(pin)||isCompanyPin(pin)).filter(pin=>bounds.contains([pin.station[1],pin.station[2]])).map(pin=>{
@@ -88,7 +92,7 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
    });
    const symbolBoxes=[...majorSymbols,...pinSymbols].map(p=>{const r=p.diamond?10:p.radius+2;return [p.x-r,p.y-r,p.x+r,p.y+r];});
    const mapRect=map.getContainer().getBoundingClientRect();
-   const uiBoxes=[...map.getContainer().closest('.map-frame').querySelectorAll('.leaflet-control,.map-layer-controls,.map-state,.basemap-status,.rail-legend')]
+   const uiBoxes=[...map.getContainer().closest('.map-frame').querySelectorAll('.leaflet-control,.map-layer-controls,.map-actions,#layerPanel,#lineFocus,.rail-legend')]
     .filter(el=>el.getClientRects().length).map(el=>{const b=el.getBoundingClientRect();return [b.left-mapRect.left-4,b.top-mapRect.top-4,b.right-mapRect.left+4,b.bottom-mapRect.top+4];});
    const intersects=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
    const protectedOverlap=box=>uiBoxes.some(b=>intersects(box,b))||pinnedBoxes.some(p=>intersects(box,p.box))||symbolBoxes.some(b=>intersects(box,b));
@@ -97,9 +101,10 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
    for(const item of this.items) {
     const {s,hub,pin,major}=item,largeSymbol=emphasizeHubs&&major&&!outerPin(pin)&&!isCompanyPin(pin);
     if(largeSymbol&&!pin&&majorStations.get(s[0])!==item)continue;
-    if(!pin&&z<7&&!hub)continue;
+    if(!pin&&density==='off')continue;
     if(s[1]<bounds.getSouth()||s[1]>bounds.getNorth()||s[2]<bounds.getWest()||s[2]>bounds.getEast())continue;
-    const point=map.latLngToContainerPoint([s[1],s[2]]),key=s[0]+'|'+Math.round(point.x/8)+'|'+Math.round(point.y/8);if(dots.has(key))continue;dots.add(key);
+    const point=map.latLngToContainerPoint([s[1],s[2]]),same=dots.get(s[0])||[];
+    if(!pin&&same.some(t=>Math.hypot(t[1]-s[1],(t[2]-s[2])*.82)<.0055))continue;
     if(!pin&&!hub&&!all&&nearAnchor(point))continue;
     const text=s[0],font=pin?.role==='boundary'?13:hub?12:11,weight=pin?.role==='boundary'?750:largeSymbol?700:pin?.role==='terminus'?650:hub?600:400;
     ctx.font=`${weight} ${font}px -apple-system, "PingFang SC", sans-serif`;
@@ -124,6 +129,7 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
     }
     [x,y,box]=best;
     if(!pin&&((!all&&overlap(box))||protectedOverlap(box)))continue;
+    same.push(s);dots.set(s[0],same);targets.push({x:point.x,y:point.y,box,s});
     if(pin)pinnedBoxes.push({name:s[0],role:pin.role,box});
     for(const k of cells(box)){if(!occupied.has(k))occupied.set(k,[]);occupied.get(k).push(box);}
     const color=pin?pinColor(pin):hub?'#143b40':'#405859';
@@ -137,6 +143,40 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
     if(score<1000){ctx.lineWidth=3.5;ctx.strokeStyle='#fffefa';ctx.strokeText(text,x,y);}ctx.fillStyle=color;ctx.fillText(text,x,y);
     const anchorKey=Math.floor(point.x/anchorGap)+','+Math.floor(point.y/anchorGap);if(!anchors.has(anchorKey))anchors.set(anchorKey,[]);anchors.get(anchorKey).push(point);
     names.push(s[0]);texts.push(text);if(major)majorLabelNames.push(s[0]);if(pin)pinnedNames.push(s[0]);if(pin?.role==='boundary')boundaryNames.push(s[0]);if(pin?.boundaryKind==='company'||pin?.companyJunction)companyNames.push(s[0]);
+   }
+   const routeLabels=[];
+   if(z>=10&&document.getElementById('showLineNames').checked&&!document.getElementById('infrastructure').checked){
+    ctx.font='600 12px sans-serif';
+    const used=new Set(),delta=map.layerPointToContainerPoint(L.point(0,0));
+    for(const layer of layers){
+     const info=colorInfo(layer.feature),title=info.name?info.id.split(':').pop()+' '+info.name:layer.feature.properties.name;
+     if(used.has(title)||layer.options.opacity===0)continue;
+     const width=ctx.measureText(title).width;
+     outer:for(const part of layer._parts||[]){
+      for(let i=0;i+1<part.length;i++){
+       const a=part[i].add(delta);let j=i+1;
+       while(j<part.length&&a.distanceTo(part[j].add(delta))<width+8)j++;
+       if(j===part.length)break;
+       const b=part[j].add(delta),dx=b.x-a.x,dy=b.y-a.y;
+       let angle=Math.atan2(dy,dx);if(Math.abs(angle)>Math.PI/2)angle+=Math.PI;
+       const x=(a.x+b.x)/2+Math.sin(angle)*15,y=(a.y+b.y)/2-Math.cos(angle)*15;
+       const rx=Math.abs(Math.cos(angle))*width/2+10,ry=Math.abs(Math.sin(angle))*width/2+10,box=[x-rx,y-ry,x+rx,y+ry];
+       if(x<rx||x>size.x-rx||y<ry||y>size.y-ry||overlap(box)||routeLabels.some(t=>Math.hypot(x-t.x,y-t.y)<100))continue;
+       // Check the rotated text in short sections so it never masks a curve
+       // or a neighbouring railway, even when the chord itself is clear.
+       let blocked=false;
+       for(let u=-width/2;u<=width/2;u+=5){
+        const px=x+Math.cos(angle)*u,py=y+Math.sin(angle)*u;
+        if(crossesRail([px-8,py-8,px+8,py+8])){blocked=true;break;}
+       }
+       if(blocked)continue;
+       ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.textAlign='center';ctx.strokeStyle='#fff';ctx.lineWidth=4;
+       ctx.strokeText(title,0,0);ctx.fillStyle='#203f40';ctx.fillText(title,0,0);
+       ctx.fillStyle=info.color;ctx.fillRect(-width/2,7,width,2);ctx.restore();
+       used.add(title);routeLabels.push({x,y,title});break outer;
+      }
+     }
+    }
    }
    // Paint symbols even if a crowded overview has no room for their labels.
    // The outer/inner dark rings differ from a pass boundary's green ring;
@@ -157,7 +197,7 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getR
     if(p.diamond){ctx.setLineDash([]);ctx.strokeStyle='#116979';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x,p.y-8.5);ctx.lineTo(p.x+8.5,p.y);ctx.lineTo(p.x,p.y+8.5);ctx.lineTo(p.x-8.5,p.y);ctx.closePath();ctx.stroke();}
     ctx.restore();
    }
-   onRender({count:names.length,names,texts,pinnedNames,boundaryNames,companyNames,pinnedBoxes,uiBoxes,pinSymbols,majorNames:majorSymbols.map(p=>p.name),majorSymbols,majorLabelNames,sortBuilds:this.sortBuilds,renderMs:performance.now()-started,mode:all?'当前视野全部车站':z<7?'主要枢纽':'区域车站'});
+   onRender({targets,routeLabels,count:names.length,names,texts,pinnedNames,boundaryNames,companyNames,pinnedBoxes,uiBoxes,pinSymbols,majorNames:majorSymbols.map(p=>p.name),majorSymbols,majorLabelNames,sortBuilds:this.sortBuilds,renderMs:performance.now()-started,mode:density==='off'?'仅边界与标记':all?'当前视野全部车站':z<7?'主要枢纽':'区域车站'});
   }
  });
  return new Labels().addTo(map);

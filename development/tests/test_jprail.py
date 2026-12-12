@@ -119,8 +119,8 @@ class BrowserTests(unittest.TestCase):
                     wide=page.locator('.map-section').bounding_box()['width']
                     workspace=page.locator('.workspace').bounding_box();section=page.locator('.map-section').bounding_box()
                     self.assertAlmostEqual(section['x']+section['width'],workspace['x']+workspace['width'],delta=1)
-                    self.assertEqual(page.evaluate("JPRail.railStyle({properties:{grade:'main'}}).weight"),3)
-                    self.assertEqual(page.evaluate("JPRail.railStyle({properties:{grade:'highspeed'}}).weight"),4)
+                    self.assertEqual(page.evaluate("JPRail.railStyle({properties:{grade:'main'}}).weight"),1.4)
+                    self.assertEqual(page.evaluate("JPRail.railStyle({properties:{grade:'highspeed'}}).weight"),2.5)
                     page.set_viewport_size({'width':1800,'height':1120})
                     page.wait_for_function('Math.abs(JPRail.map.getSize().x-document.getElementById("map").clientWidth)<1')
                     section=page.locator('.map-section').bounding_box();workspace=page.locator('.workspace').bounding_box()

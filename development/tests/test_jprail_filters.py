@@ -124,6 +124,7 @@ class FilterBrowser(unittest.TestCase):
         return any(math.hypot((st[2]-c['lng'])*111.195*math.cos(math.radians(c['lat'])),(st[1]-c['lat'])*111.195)<=c['km']+1e-8 for c in metro['circles'])
 
     def settle(self,page):
+        page.wait_for_function("JPRail.state.routeFilters.metro===document.getElementById('railMetro').value")
         page.wait_for_function('JPRail.camera.whenIdle()')
         page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
 
@@ -325,7 +326,7 @@ class FilterBrowser(unittest.TestCase):
             checker.check_rendered_layers(page)
             self.assertTrue(page.evaluate('''()=>{
              const c=JPRail.map.getPane('railContext').querySelector('canvas'),data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-             let found=0;for(let i=0;i<data.length;i+=4)if(Math.abs(data[i]-122)<=2&&Math.abs(data[i+1]-130)<=2&&Math.abs(data[i+2]-138)<=2&&Math.abs(data[i+3]-204)<=2)found++;
+             let found=0;for(let i=0;i<data.length;i+=4)if(Math.abs(data[i]-122)<=2&&Math.abs(data[i+1]-130)<=2&&Math.abs(data[i+2]-138)<=2&&Math.abs(data[i+3]-92)<=2)found++;
              return found>100;
             }'''))
             shown=Image.open(io.BytesIO(page.locator('#map').screenshot())).convert('RGB')

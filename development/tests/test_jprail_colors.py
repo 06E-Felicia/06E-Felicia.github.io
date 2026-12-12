@@ -106,6 +106,11 @@ class PaletteBrowser(unittest.TestCase):
                                 self.assertEqual(page.evaluate('JPRail.state.stationLabels.majorSymbols'),[])
                                 self.assertIn(name,page.evaluate('JPRail.state.stationLabels.majorLabelNames'))
                                 continue
+                            if name=='東京':
+                                # Tokyo is a company junction. Only its diamond may be drawn.
+                                self.assertTrue(page.evaluate("JPRail.state.stationLabels.pinSymbols.some(p=>p.name==='東京'&&p.diamond)"))
+                                self.assertNotIn(name,page.evaluate('JPRail.state.stationLabels.majorNames'))
+                                continue
                             self.assertEqual(page.evaluate('(n)=>JPRail.state.stationLabels.majorNames.filter(x=>x===n).length',name),1)
                             # Inspect the actual canvas ink in both annuli, not
                             # just a semantic flag or the rendering call itself.

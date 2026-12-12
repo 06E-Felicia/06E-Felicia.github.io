@@ -219,7 +219,7 @@ class RenderedCatalogue(unittest.TestCase):
         from PIL import Image
         sample=page.evaluate('''() => {
           const map=JPRail.map,size=map.getSize(),el=map.getContainer(),rect=el.getBoundingClientRect();
-          const ui=[...el.closest('.map-frame').querySelectorAll('.leaflet-control,.map-layer-controls,.map-state,.basemap-status,.map-note,.rail-legend')].map(e=>{const b=e.getBoundingClientRect();return [b.left-rect.left-4,b.top-rect.top-4,b.right-rect.left+4,b.bottom-rect.top+4]});
+          const ui=[...el.closest('.map-frame').querySelectorAll('.leaflet-control,.map-layer-controls,.map-actions,#lineFocus,.rail-legend')].map(e=>{const b=e.getBoundingClientRect();return [b.left-rect.left-4,b.top-rect.top-4,b.right-rect.left+4,b.bottom-rect.top+4]});
           const blocked=new Set(),points=[],colors=new Set();
           for(const s of [...JPRail.state.stationPool,...JPRail.state.pinnedStations.map(p=>p.station)]){
             const p=map.latLngToContainerPoint([s[1],s[2]]);
@@ -264,7 +264,7 @@ class RenderedCatalogue(unittest.TestCase):
           const active=Boolean(JPRail.state.selected||JPRail.routeFilters.active(JPRail.state.routeFilters||{})),layer=JPRail.state.contextLayer;
           if(!active)return !layer&&JPRail.state.paintContextFeatures.length===0;
           const m=JPRail.map;
-          return layer&&m.hasLayer(layer)&&Number(m.getPane('railContext').style.zIndex)>Number(m.getPane('railBase').style.zIndex)&&Number(m.getPane('railContext').style.zIndex)<Number(m.getPane('railRoutes').style.zIndex)&&layer.getLayers().every(l=>l.options.color.toLowerCase()==='#7a828a'&&l.options.opacity===.8&&l.options.weight===JPRail.railStyle(l.feature).weight&&!l.options.interactive)&&m.getPane('railContext').style.pointerEvents==='none';
+          return layer&&m.hasLayer(layer)&&Number(m.getPane('railContext').style.zIndex)>Number(m.getPane('railBase').style.zIndex)&&Number(m.getPane('railContext').style.zIndex)<Number(m.getPane('railRoutes').style.zIndex)&&layer.getLayers().every(l=>l.options.color.toLowerCase()==='#7a828a'&&l.options.opacity===.36&&l.options.weight===JPRail.contextStyle(l.feature).weight&&l.options.weight<JPRail.railStyle(l.feature).weight&&!l.options.interactive)&&m.getPane('railContext').style.pointerEvents==='none';
         }'''),'grey context is required in filter and pass modes, separate from the opaque matching layer')
         page.wait_for_function('''() => {const m=JPRail.map,g=JPRail.streets.getMap();if(!g)return true;const a=g.getCanvas().getBoundingClientRect(),r=m.getContainer().getBoundingClientRect(),s=m.getSize();return [[.25,.25],[.75,.75]].every(([x,y])=>{const p=L.point(s.x*x,s.y*y),ll=m.containerPointToLatLng(p),q=g.project([ll.lng,ll.lat]);return Math.hypot(q.x+a.x-r.x-p.x,q.y+a.y-r.y-p.y)<2;});}''')
         self.assertTrue(page.evaluate('''() => {if(JPRail.state.detailStatus!=='detail')return true;const m=JPRail.map,c=m.getPane('railRoutes').querySelector('canvas');if(!c)return true;const a=c.getBoundingClientRect(),r=m.getContainer().getBoundingClientRect(),corners=[[a.left-r.left,a.top-r.top],[a.right-r.left,a.bottom-r.top]];return corners.every(p=>JPRail.state.paintBounds.pad(.002).contains(m.containerPointToLatLng(p)));}'''),'prepared geometry must cover the actual padded raster after pan, ready for the next continuous zoom')
