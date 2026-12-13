@@ -270,7 +270,7 @@ class BrowserTests(unittest.TestCase):
                     page.locator('#closeDetail').click();self.assertIsNone(page.evaluate('JPRail.state.active'))
                     self.assertFalse(page.locator('#detailPanel').is_visible())
                     self.assertAlmostEqual(page.locator('.map-section').bounding_box()['width'],wide,delta=1)
-                    page.locator('[data-focus="kintetsu5"]').click()
+                    self.assertIsNone(page.evaluate('JPRail.state.selected'));page.locator('[data-pass="kintetsu5"]').click()
                     self.assertTrue(page.locator('#detailPanel').is_visible())
                     page.locator('#passSearch').fill('');page.locator('#showEnded').check()
                     page.locator('[data-pass="kansai-old"]').click();self.assertIn('历史票券',page.locator('#dateResult').inner_text())

@@ -127,6 +127,37 @@ class TouchAndLayout(unittest.TestCase):
             self.assertIn('銀座線',page.locator('#lineFocus').inner_text())
         finally:context.close()
 
+    def test_track_at_tokyo_station_takes_priority_over_station(self):
+        context,page=self.page(viewport={'width':1440,'height':900})
+        try:
+            self.load(page,'?view=35.681,139.767,13&baseMode=rail')
+            page.wait_for_function('JPRail.state.detailStatus==="detail"')
+            self.settle(page)
+            x,y,distance=page.evaluate("""()=>{
+                const {state:s,map:m}=JPRail,b=m.getContainer().getBoundingClientRect();
+                const t=s.stationLabels.targets.find(t=>t.s[0]==='東京');
+                const v=m.containerPointToLayerPoint([t.x,t.y]);
+                const best=[...s.layers.values()][0].getLayers().map(l=>l.closestLayerPoint(v))
+                   .filter(Boolean).sort((a,b)=>a.distance-b.distance)[0];
+                const q=m.layerPointToContainerPoint(best);
+                return [b.x+q.x,b.y+q.y,best.distance];
+            }""")
+            self.assertLess(distance,5)
+            page.mouse.click(x,y)
+            self.assertGreater(page.locator('[data-candidate]').count(),1)
+            page.locator('[data-candidate]').filter(has_text='東海道本線').first.click()
+            page.wait_for_selector('#lineTech dt')
+            self.assertTrue(page.locator('.line-events time').count())
+            self.assertFalse(page.locator('#mapInfo').is_visible())
+            page.locator('#lineLinks button').first.click()
+            self.assertTrue(page.locator('#mapInfo').is_visible())
+            self.assertEqual(page.evaluate('JPRail.state.isolated'),'tokaido')
+            page.locator('#lineStops summary').click()
+            page.locator('#lineStops').get_by_role('button',name='東京',exact=True).click()
+            self.assertIn('東京',page.locator('#mapInfo').inner_text())
+            self.assertEqual(page.evaluate('JPRail.state.isolated'),'tokaido')
+        finally:context.close()
+
     def test_line_hit_and_isolated_route(self):
         context,page=self.page(viewport={'width':1440,'height':900})
         try:
@@ -222,6 +253,7 @@ class TouchAndLayout(unittest.TestCase):
                 }""")
                 self.assertIsNone(page.evaluate('JPRail.state.isolated'))
                 self.assertEqual(page.locator('[data-candidate],#lineHistory').count(),0)
+                self.assertFalse(page.locator('#mapInfo').is_visible())
                 if 'pass=' in query:
                     self.assertEqual(page.evaluate('JPRail.state.selected'),'japan')
                     self.assertTrue(page.locator('.price-section').is_visible())
@@ -241,11 +273,16 @@ class TouchAndLayout(unittest.TestCase):
             self.assertEqual(len(data),570)
             for index,(key,row) in enumerate(data.items()):
                 self.assertTrue(row['build'] and row['operation'] and row['service'] and row['ref']>0,key)
+                self.assertTrue(row['facts'] and all(row['facts'].values()),key)
+                events=row.get('events',[])
+                self.assertEqual([y for y,_ in events],sorted({y for y,_ in events}),key)
+                self.assertTrue(all(1872<=y<=2026 and text for y,text in events),key)
                 page.evaluate('k=>[...document.querySelectorAll("[data-route]")].find(b=>b.dataset.line===k).click()',key)
                 if not index:page.wait_for_selector('#lineHistory h3')
                 self.assertTrue(page.evaluate('''k=>{
                     const {state:s}=JPRail;
-                    return s.isolated===k&&s.stationPool.length>0&&document.querySelectorAll('#passDetail h3').length===3&&
+                    return s.isolated===k&&s.stationPool.length>0&&document.querySelector('#lineTech dt')&&
+                        document.querySelector('#lineStops button')&&document.querySelectorAll('#passDetail h3').length===3&&
                         [...s.layers.values()].some(g=>g.getLayers().some(l=>l._parts?.length));
                 }''',key),key)
         finally:context.close()
@@ -521,8 +558,10 @@ class TouchAndLayout(unittest.TestCase):
                     self.assertTrue(page.locator('#detailPanel').is_visible())
                     if width>960:
                         self.assertLess(page.evaluate('JPRail.map.getSize().x'),initial['size']['x'])
-                    page.locator('#resetView').click();self.settle(page)
+                    page.locator('#closeDetail').click();self.settle(page)
                     check_view(before)
+                    self.assertIsNone(page.evaluate('JPRail.state.selected'))
+                    self.assertFalse(page.evaluate("new URL(location.href).searchParams.has('pass')"))
                     self.assertTrue(page.locator('#showSubway').is_checked())
                     self.assertFalse(page.locator('#detailPanel').is_visible())
                     self.assertEqual(page.evaluate('JPRail.map.getSize()'),initial['size'])
@@ -652,7 +691,7 @@ class TouchAndLayout(unittest.TestCase):
                     # description sheet, on portrait and landscape phones.
                     self.assertTrue(page.evaluate('''() => {const b=document.getElementById('map').getBoundingClientRect(),e=document.elementFromPoint(b.x+b.width*.5,b.y+Math.min(b.height*.5,innerHeight*.5));return !e.closest('#detailPanel')&&Boolean(e.closest('#map'));}'''))
                     page.locator('#closeDetail').click();self.settle(page);self.assertFalse(page.locator('#detailPanel').is_visible())
-                    page.locator('[data-focus="hokuriku"]').click();self.settle(page)
+                    self.assertIsNone(page.evaluate('JPRail.state.selected'));page.locator('[data-pass="hokuriku"]').click();self.settle(page)
                     self.assertTrue(page.locator('#detailPanel').is_visible());page.locator('#clearSelection').click();self.settle(page)
             if os.environ.get('JPRAIL_REVIEW_IMAGE'):
                 page.set_viewport_size({'width':390,'height':844});page.locator('[data-pass="hokuriku"]').click();self.settle(page);page.wait_for_timeout(600);page.screenshot(path=os.environ['JPRAIL_REVIEW_IMAGE'])

@@ -6,8 +6,8 @@ import {createRailColors,JR_OPERATORS,isSeikanShared} from './jprail-colors.js?v
 import {createRouteFilters,createOperatorPicker,ROUTE_GRADES} from './jprail-filters.js?v=20261210-subway-filters';
 import {createSubways} from './jprail-subway.js?v=20261213-rail2';
 import {createPassOperatorFilter} from './jprail-pass-filters.js?v=20261206-subway';
-import {renderLine,refreshLineStops} from './jprail-line.js?v=20261213-rail2';
-import {createExplorer} from './jprail-explorer.js?v=20261213-rail2';
+import {renderLine,refreshLineStops} from './jprail-line.js?v=20261213-rail3';
+import {createExplorer} from './jprail-explorer.js?v=20261213-rail3';
 import {setupTools,restoreTools} from './jprail-tools.js?v=20261213-rail2';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -258,7 +258,7 @@ function updateTools(){
  stationLabels?.schedule();
 }
 function showAllLines() {
- const center=map.getCenter(),zoom=map.getZoom();
+ const center=map.getCenter(),zoom=map.getZoom(),closingPass=!!state.selected;
  homeView=false;
  state.selected=null;state.active=null;
  $('showSubway').checked=true;
@@ -273,6 +273,7 @@ function showAllLines() {
  map.invalidateSize({pan:false});
  camera.setView(center,zoom,undefined,{reset:true});
  updateURL();updateDetailLevel();
+ if(closingPass)goToMap();
 }
 function refreshStationPool() {
  const visible=explorer?.focused(state.displayed)??state.displayed;
@@ -301,7 +302,7 @@ function refreshStationPool() {
    note:'本站的 JR 运营局界位于'+b.sides.map(s=>s.operator+' · '+s.line).join('与')+'的交接处，不代表当前所选线路或票券在此止用。'});
  }
  state.annotationStations=stationAnnotations(state.pinnedStations,junctions);
- refreshLineStops(state);
+ refreshLineStops(state,explorer);
  state.boundaryMarkers.clearLayers();
  for(const pin of state.annotationStations.filter(pin=>['boundary','terminus'].includes(pin.role)||isCompanyPin(pin))){
   const boundary=pin.role==='boundary',company=pin.boundaryKind==='company';
@@ -309,7 +310,7 @@ function refreshStationPool() {
   // This transparent target only supplies the existing tooltip and popup.
   L.circleMarker([pin.station[1],pin.station[2]],{pane:'railBoundaries',bubblingMouseEvents:false,radius:isCompanyPin(pin)?8.5:boundary?6.5:4.5,stroke:false,fill:true,fillOpacity:0})
    .bindTooltip(`${esc(pin.name)} · ${company?'本券止于公司局界':isCompanyPin(pin)?(boundary?'JR 公司运营局界（本券适用边界）':'JR 公司运营局界（不等于票券边界）'):boundary?'指定线路适用边界':'已含铁路端点'}`)
-   .on('click',()=>explorer?.pinCard(pin)).addTo(state.boundaryMarkers);
+   .on('click',e=>explorer?.mapClick(e,pin)).addTo(state.boundaryMarkers);
  }
  stationLabels?.schedule();
 }
@@ -521,7 +522,6 @@ function showPass(id,fit=true) {
   if(state.selected===id&&state.active===id)goToMap();
  });
 }
-function removePass() {map.closePopup();state.selected=null;state.active=null;renderSelection();renderList();renderDetail();updateURL();updateDetailLevel();}
 function renderPinnedStops(p) {
  const info=p.stationPins;if(!info)return '';
  const pins=info.stations,company=pins.filter(pin=>pin.boundaryKind==='company');
@@ -592,7 +592,7 @@ function renderDetail() {
  panel.closest('.workspace').classList.toggle('has-detail',visible);
  if(changed)map.invalidateSize({pan:true,animate:false});
  if(line){
-  renderLine({line,state,esc,linePopup,railColorInfo,exit:()=>explorer.clearFocus()});
+  renderLine({line,esc,linePopup,railColorInfo,exit:()=>explorer.clearFocus()});
   bindExpand(panel);return;
  }
  if(!p){$('passDetail').replaceChildren();return;}
@@ -601,7 +601,7 @@ function renderDetail() {
  $('passDetail').innerHTML=`
   <div class="detail-top"><span class="eyebrow">${esc(p.issuer)}</span>
    <button class="expand-sheet" id="expandDetail" aria-expanded="false">展开详情</button>
-   <button id="closeDetail" type="button" aria-label="收起详情">×</button>
+   <button id="closeDetail" type="button" aria-label="关闭票券并显示全部线路">×</button>
   </div>
   <h2>${esc(p.name)}</h2><p class="detail-en">${esc(p.en)}</p>
   ${p.status==='ended'?'<p class="ended-note">此产品已停售或当季已结束，请勿将历史资料当作当前可购票券。</p>':''}
@@ -629,9 +629,9 @@ function renderDetail() {
   menu.open=true;menu.scrollIntoView({block:'center'});$('routeQuery').focus();
  };
  bindExpand(panel);
- $('closeDetail').onclick=()=>{state.active=null;renderDetail();};
+ $('closeDetail').onclick=showAllLines;
  $('fitPass').onclick=()=>{explorer.clearFocus();goToMap();fitPass(p.id);};
- $('removePass').onclick=()=>removePass(p.id);
+ $('removePass').onclick=showAllLines;
  $('startDate').onchange=()=>renderDate(p);$('durationChoice').onchange=()=>renderDate(p);renderDate(p);
 }
 function bindExpand(panel){
@@ -666,10 +666,10 @@ async function start() {
  $('passList').addEventListener('click',e=>{const card=e.target.closest('[data-pass]');if(card)showPass(card.dataset.pass);});
  $('selectedPasses').addEventListener('click',e=>{
   const c=e.target.closest('[data-focus]');if(!c)return;
-  if(!state.active){state.active=c.dataset.focus;renderDetail();}
+  $('detailPanel').scrollTop=0;
   if(matchMedia('(max-width:960px)').matches)$('detailPanel').scrollIntoView({block:'start'});
  });
- $('clearSelection').onclick=()=>removePass(state.selected);
+ $('clearSelection').onclick=showAllLines;
  $('aboutBtn').onclick=()=>$('aboutDialog').showModal();$('closeAbout').onclick=()=>$('aboutDialog').close();
  try {
  const [catalog,network,land,ranges,palette,companies,filterData,subwayLines,subwayPasses,subwayRanges]=await Promise.all([
@@ -733,10 +733,10 @@ async function start() {
 
  } catch(e) {for(const el of controls)el.inert=false;$('passList').innerHTML='<p class="no-results">数据加载失败，请刷新页面或检查本地文件是否完整。</p>';$('resultCount').textContent='目录读取失败';$('mapState').textContent='铁路数据加载失败；在线设施图仍可浏览';console.error('JPRail data load:',e);}
  if(!explorer)return;
- try{state.stations=await json('assets/data/jprail/stations.json');refreshStationPool();
-  explorer.indexStations();
+ try{state.stations=await json('assets/data/jprail/stations.json');explorer.indexStations();
+  refreshStationPool();
   refreshDetailStops();
- }catch(error){state.stationError=true;$('stationSearch').placeholder='车站数据暂不可用';refreshLineStops(state);console.warn(error);}
+ }catch(error){state.stationError=true;$('stationSearch').placeholder='车站数据暂不可用';refreshLineStops(state,explorer);console.warn(error);}
 }
 
 start();

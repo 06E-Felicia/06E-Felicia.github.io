@@ -183,7 +183,7 @@ class RenderedCatalogue(unittest.TestCase):
                         page.locator('#railGrade').select_option('')
                         self.assertIsNone(page.evaluate('JPRail.state.selected'))
                         page.locator('[data-pass="'+id+'"]').click();page.wait_for_function('JPRail.camera.whenIdle()')
-                        page.locator('#closeDetail').click();self.assertFalse(page.locator('#detailPanel').is_visible());page.locator('[data-focus="'+id+'"]').click();self.assertTrue(page.locator('#detailPanel').is_visible())
+                        page.locator('#closeDetail').click();self.assertFalse(page.locator('#detailPanel').is_visible());self.assertIsNone(page.evaluate('JPRail.state.selected'));page.locator('[data-pass="'+id+'"]').click();self.assertTrue(page.locator('#detailPanel').is_visible())
                         # An actual drag after rebuilding layers must not leave
                         # a cached view hole or reset the selected product.
                         box=page.locator('#map').bounding_box();x=box['x']+box['width']*.6;y=box['y']+box['height']*.6

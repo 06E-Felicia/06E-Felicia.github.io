@@ -276,3 +276,20 @@ button:focus-visible,summary:focus-visible{outline:2px solid #207a70;outline-off
 .line-evidence a{color:var(--green)}
 .rail-result-line:disabled,.rail-result-line:disabled:hover{opacity:1;cursor:default;background:transparent}
 .route-lock{font-size:11px;color:var(--muted);line-height:1.65}
+.line-events{margin-top:16px}
+.line-events h4,#lineLinks h4,#lineJunctions h4{font-size:13px;color:var(--green);margin:10px 0 5px}
+.line-events ol{list-style:none;margin:8px 0 0;padding:0}
+.line-events li{display:grid;grid-template-columns:48px 1fr;font-size:12px;line-height:1.65}
+.line-events time{font-variant-numeric:tabular-nums;color:#145d57;font-weight:700}
+.line-events span{padding:0 0 10px 13px;border-left:1px solid #9cb8ad;position:relative}
+.line-events span:before{content:'';position:absolute;top:6px;left:-4px;width:7px;height:7px;border-radius:50%;background:#287468}
+.line-events li:last-child span{padding-bottom:0;border-color:transparent}
+#lineTech{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:9px;margin:12px 0}
+#lineTech:empty{display:none}
+#lineTech div{border-top:1px solid var(--line);padding-top:6px}
+#lineTech dd{margin:0;font-weight:600}
+#lineLinks button,#lineStops button,#lineJunctions button{border:0;color:#145d57;font-size:12px;background:none;cursor:pointer;padding:6px 2px}
+#lineLinks button{display:block;text-align:left;font-weight:650;width:100%;border-bottom:1px solid var(--line);padding:9px 0}
+#lineLinks small{display:block;font-weight:400;line-height:1.6;margin-top:3px}
+#lineJunctions button{margin:0 9px 4px 0}
+#lineStops button:hover,#lineLinks button:hover,#lineJunctions button:hover{background:#dce8df;text-decoration:underline}

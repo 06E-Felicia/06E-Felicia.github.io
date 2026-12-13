@@ -99,6 +99,21 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
  function pinCard(pin){
   showCard(pin.name,`<p>${esc(pin.note)}</p>`);
  }
+ function locateStation(s){
+  if(state.isolated&&!state.stationPool.some(t=>t[0]===s[0]&&near(t,s)))clearFocus();
+  goToMap();camera.setView(position(s),13);removeMarker();
+  if(!state.annotationStations.some(p=>p.companyJunction&&p.name===s[0]&&near(s,p.station)))marker=L.circleMarker(position(s),{radius:7,color:'#193c3f',fillColor:'#fffefa',fillOpacity:1,weight:2,interactive:false}).addTo(map);
+  stationCard(s);
+ }
+ function connections(s){
+  const all=new Map();
+  for(const other of vicinity(s)){
+   const f=lookup.get(key(other));if(!f)continue;
+   const route=id(f);
+   if(route!==state.isolated&&!all.has(route))all.set(route,label(f));
+  }
+  return [...all.values()];
+ }
  function stationCard(s){
   const pool=new Set(state.stationPool.filter(t=>t[0]===s[0]&&near(s,t)).map(key)),seen=new Set(),lines=[];
   const pins=state.annotationStations.filter(p=>p.name===s[0]&&near(p.station,s));
@@ -119,7 +134,8 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    if(f)focus(groupOf(f));
   }else if(action==='locate')focus(groups[Number(index)]);
  });
- function hits(point){
+ const labelAt=p=>state.stationLabels.targets?.find(({box})=>p.x>=box[0]&&p.x<=box[2]&&p.y>=box[1]&&p.y<=box[3]);
+ function hits(point,precise=false){
   const tolerance=matchMedia('(pointer:coarse)').matches?13:7;
   const nearest=new Map();
   for(const layer of shown()){
@@ -127,21 +143,32 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    const b=layer._pxBounds;
    if(!layer.options.opacity||point.x<b.min.x-tolerance||point.x>b.max.x+tolerance||point.y<b.min.y-tolerance||point.y>b.max.y+tolerance)continue;
    const d=layer.closestLayerPoint(point)?.distance;
-   if(d<=tolerance&&(nearest.get(id(layer.feature))?.d??Infinity)>d)nearest.set(id(layer.feature),{f:layer.feature,d});
+   if(d<=(precise?layer.options.weight/2+1:tolerance)&&(nearest.get(id(layer.feature))?.d??Infinity)>d)nearest.set(id(layer.feature),{f:layer.feature,d});
   }
   return [...nearest.values()].sort((a,b)=>a.d-b.d).map(x=>x.f);
  }
- map.on('click',e=>{
+ // A Leaflet marker click may report the marker centre instead of the
+ // pointer. Use the actual position for both marker and map events.
+ function mapClick(e,pin){
   closeCard();clearHover();
   if(state.facilities==='ready')return;
-  const p=e.containerPoint;
-  const station=state.stationLabels.targets?.find(t=>Math.hypot(t.x-p.x,t.y-p.y)<9||(p.x>=t.box[0]&&p.x<=t.box[2]&&p.y>=t.box[1]&&p.y<=t.box[3]));
-  if(station){stationCard(station.s);return;}
-  if(!canSelect()||state.isolated)return;
-  candidates=hits(e.layerPoint);
-  if(candidates.length>1)showCard('附近线路',candidates.map((f,i)=>`<button data-candidate="${i}">${swatch(railColorInfo(f).color)}${esc(label(f))}</button>`).join(''));
-  else if(candidates.length)focus(groupOf(candidates[0]));
- });
+  const p=e.originalEvent&&Number.isFinite(e.originalEvent.clientX)
+    ?map.mouseEventToContainerPoint(e.originalEvent):e.containerPoint;
+  const labelHit=labelAt(p);
+  // A printed station name outside the stroke stays clickable. The larger
+  // touch tolerance is reserved for the line itself and unlabelled space.
+  candidates=hits(map.containerPointToLayerPoint(p),!!labelHit);
+  if(candidates.length){
+   if(!canSelect()||state.isolated)return;
+   if(candidates.length===1)focus(groupOf(candidates[0]));
+   else showCard('附近线路',candidates.map((f,i)=>`<button data-candidate="${i}">${swatch(railColorInfo(f).color)}${esc(label(f))}</button>`).join(''));
+   return;
+  }
+  if(pin){pinCard(pin);return;}
+  const station=labelHit||state.stationLabels.targets?.find(t=>Math.hypot(t.x-p.x,t.y-p.y)<5);
+  if(station)stationCard(station.s);
+ }
+ map.on('click',mapClick);
  function clearHover(){
   cancelAnimationFrame(frame);tip.remove();map.getContainer().style.cursor='';
   if(hover){hover=null;repaint();}
@@ -150,7 +177,7 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
  map.on('mousemove',e=>{
   if(!canSelect()||state.isolated||!info.hidden||e.originalEvent.buttons||e.originalEvent.target.closest('.leaflet-popup,.leaflet-control')||!camera.whenIdle())return;
   cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
-   const [f]=hits(e.layerPoint);if(!f){clearHover();return;}
+   const [f]=hits(e.layerPoint,!!labelAt(e.containerPoint));if(!f){clearHover();return;}
    if(hover!==id(f)){
     hover=id(f);repaint();map.getContainer().style.cursor='pointer';
     tip.setContent(esc(label(f)+' · '+kind(f))).setLatLng(e.latlng).addTo(map);
@@ -219,10 +246,7 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    for(const {stop:s,index,stops} of stations.slice(0,7)){
     const routes=[...new Set(stops.map(t=>lookup.get(key(t))).filter(Boolean).map(label))];
     choices.push({title:s[0],subtitle:routes.slice(0,3).join(' / ')+(routes.length>3?' 等 '+routes.length+' 线':''),index,run:()=>{
-     if(state.isolated&&!state.stationPool.some(t=>t[0]===s[0]&&near(t,s)))clearFocus();
-     goToMap();camera.setView(position(s),13);removeMarker();
-     if(!state.annotationStations.some(p=>p.companyJunction&&p.name===s[0]&&near(s,p.station)))marker=L.circleMarker(position(s),{radius:7,color:'#193c3f',fillColor:'#fffefa',fillOpacity:1,weight:2,interactive:false}).addTo(map);
-     stationCard(s);
+     locateStation(s);
     }});
    }
    const lines=(canSelect()?groups:[]).filter(g=>normalize(g.label+' '+label(g.features[0])).includes(q)).sort((a,b)=>Number(normalize(b.label)===q)-Number(normalize(a.label)===q));
@@ -262,5 +286,5 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
   const group=groups.find(g=>g.id===value||g.features.some(f=>track(f)===value));
   if(group)focus(group,!hasView);
  }
- return {directory,indexStations,reset,repaint,focused,restore,closeCard,clearFocus,pinCard,activeGroup,fitActive};
+ return {directory,connections,locateStation,indexStations,reset,repaint,focused,restore,closeCard,clearFocus,pinCard,mapClick,activeGroup,fitActive};
 }
