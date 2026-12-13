@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id);
 let profiles;
 function histories(){
- return profiles??=fetch('assets/data/jprail/line-history.json?v=20261213-rail3')
+ return profiles??=fetch('assets/data/jprail/line-history.json?v=20261213-rail4')
   .then(r=>{if(!r.ok)throw new Error(String(r.status));return r.json();})
   .catch(error=>{profiles=null;throw error;});
 }
@@ -77,17 +77,18 @@ export function renderLine({line,esc,linePopup,railColorInfo,exit}){
    if(!box.isConnected)return;
    if(!data)throw new Error('No line history');
    if(data.ends)$('lineEnds').textContent=data.ends.join(' — ');
-   box.innerHTML=`<section class="pass-block"><h3>建设历史</h3><p>${esc(data.build)}</p></section>
-    <section class="pass-block"><h3>运营历史</h3><p>${esc(data.operation)}</p></section>`;
-   if(data.events?.length){
-    const list=data.events.map(([year,text])=>`<li><time>${esc(String(year))}</time><span>${esc(text)}</span></li>`).join('');
-    box.insertAdjacentHTML('beforeend',`<section class="line-events"><h4>沿革纪要</h4><ol>${list}</ol></section>`);
+   function historySection(title,body,events=[]){
+    const rows=events.map(([year,text])=>`<li><time>${esc(String(year))}</time><span>${esc(text)}</span></li>`).join('');
+    return `<section class="pass-block"><h3>${title}</h3><p>${esc(body)}</p>
+      ${rows?`<div class="line-events"><ol aria-label="${title}年表">${rows}</ol></div>`:''}</section>`;
    }
+   box.innerHTML=historySection('建设历史',data.build,data.buildEvents)+
+    historySection('运营历史',data.operation,data.operationEvents);
    const facts=data.facts||{};
    const note=(data.service||'').split(' · ').filter(t=>t!==facts['线路长度']&&t!=='轨距 '+facts['轨距']).join(' · ');
    $('lineService').textContent=note;
    $('lineService').hidden=!note;
-   $('lineTech').innerHTML=Object.entries(facts).map(([key,value])=>`<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('');
+   $('lineTech').innerHTML=Object.entries(facts).map(([key,value])=>`<div class="${value.length>15?'wide':''}"><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join('');
    const link=(url,label)=>`<a href="${esc(url)}" target="_blank" rel="noopener">${label} ↗</a>`;
    $('lineReferences').innerHTML=(data.source?link(data.source,'相关机构资料')+'<br>':'')+
     link('https://ja.wikipedia.org/w/index.php?oldid='+data.ref,'日文维基百科 · 沿革记录');

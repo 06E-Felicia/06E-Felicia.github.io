@@ -274,9 +274,14 @@ class TouchAndLayout(unittest.TestCase):
             for index,(key,row) in enumerate(data.items()):
                 self.assertTrue(row['build'] and row['operation'] and row['service'] and row['ref']>0,key)
                 self.assertTrue(row['facts'] and all(row['facts'].values()),key)
-                events=row.get('events',[])
-                self.assertEqual([y for y,_ in events],sorted({y for y,_ in events}),key)
-                self.assertTrue(all(1872<=y<=2026 and text for y,text in events),key)
+                self.assertNotIn('events',row,key)
+                for field in ('buildEvents','operationEvents'):
+                    events=row.get(field,[])
+                    self.assertEqual([y for y,_ in events],sorted({y for y,_ in events}),key)
+                    self.assertTrue(all(1872<=y<=2026 and text for y,text in events),key)
+                operations=row['operation']+''.join(text for _,text in row.get('operationEvents',[]))
+                self.assertNotRegex(operations,'段通车|延伸至|首段开业|全线贯通|完成复线化|段开通|站投入使用|日开始营业|段实现电气化',key)
+                self.assertFalse(any('直通运行' in text or '单人乘务' in text for _,text in row.get('buildEvents',[])),key)
                 page.evaluate('k=>[...document.querySelectorAll("[data-route]")].find(b=>b.dataset.line===k).click()',key)
                 if not index:page.wait_for_selector('#lineHistory h3')
                 self.assertTrue(page.evaluate('''k=>{
@@ -285,6 +290,23 @@ class TouchAndLayout(unittest.TestCase):
                         document.querySelector('#lineStops button')&&document.querySelectorAll('#passDetail h3').length===3&&
                         [...s.layers.values()].some(g=>g.getLayers().some(l=>l._parts?.length));
                 }''',key),key)
+        finally:context.close()
+
+    def test_history_separates_extensions_from_train_service(self):
+        context,page=self.page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+        try:
+            for key,construction,operation in [
+                ('東日本旅客鉄道|東北新幹線','延伸至新青森','每小时 320 公里'),
+                ('subway:fukuoka:N','延伸至博多','3000A'),
+                ('subway:tokyo-metro:G','新站房','1000 系'),
+                ('tokaido','丹那隧道','上野东京线')]:
+                self.load(page,'?baseMode=rail&focus='+key)
+                page.wait_for_selector('#lineHistory h3')
+                build,service=page.locator('#lineHistory section').all_text_contents()
+                self.assertIn(construction,build,key)
+                self.assertNotIn(construction,service,key)
+                self.assertIn(operation,service,key)
+                self.assertTrue(page.evaluate("document.querySelector('#detailPanel').scrollWidth<=document.querySelector('#detailPanel').clientWidth+1"))
         finally:context.close()
 
     def test_zoom_matches_last_painted_basemap(self):
@@ -668,6 +690,36 @@ class TouchAndLayout(unittest.TestCase):
                     self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth-innerWidth'),1)
                     page.locator('#closeDetail').click();self.settle(page)
                     self.assertFalse(page.locator('#detailPanel').is_visible())
+        finally:context.close()
+
+    def test_mobile_scroll_keeps_map_size_and_camera_until_rotation(self):
+        context,page=self.page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+        try:
+            self.load(page)
+            page.wait_for_function('!!JPRail.streets.getMap()')
+            self.settle(page)
+            page.evaluate('''()=>{
+                const m=JPRail.map;
+                window.layoutEvents=[];
+                JPRail.streets.getMap().on('resize',()=>layoutEvents.push('basemap'));
+                m.on('resize zoomstart',e=>layoutEvents.push(e.type));
+                window.layoutView=()=>[m.getSize(),m.getCenter(),m.getZoom(),m.getContainer().clientHeight];
+            }''')
+            before=page.evaluate('layoutView()')
+            for i,h in enumerate([825,800,775,760,780,805,826,844]):
+                page.evaluate('y=>scrollTo(0,y)',(i if i<4 else 8-i)*40)
+                page.set_viewport_size({'width':390,'height':h})
+                self.settle(page)
+                self.assertEqual(page.evaluate('layoutView()'),before)
+            self.assertEqual(page.evaluate('layoutEvents'),[])
+            page.set_viewport_size({'width':844,'height':390})
+            page.wait_for_function('layoutView()[0].x>700 && layoutView()[0].y<=320')
+            page.locator('#fullMap').click()
+            self.settle(page)
+            self.assertEqual(page.evaluate('layoutView()[0].y'),390)
+            page.locator('#fullMap').click()
+            self.settle(page)
+            self.assertLessEqual(page.evaluate('layoutView()[0].y'),320)
         finally:context.close()
 
     def test_mobile_details_are_below_map_and_selection_returns_to_map(self):

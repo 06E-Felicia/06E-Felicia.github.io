@@ -6,7 +6,7 @@ import {createRailColors,JR_OPERATORS,isSeikanShared} from './jprail-colors.js?v
 import {createRouteFilters,createOperatorPicker,ROUTE_GRADES} from './jprail-filters.js?v=20261210-subway-filters';
 import {createSubways} from './jprail-subway.js?v=20261213-rail2';
 import {createPassOperatorFilter} from './jprail-pass-filters.js?v=20261206-subway';
-import {renderLine,refreshLineStops} from './jprail-line.js?v=20261213-rail3';
+import {renderLine,refreshLineStops} from './jprail-line.js?v=20261213-rail4';
 import {createExplorer} from './jprail-explorer.js?v=20261213-rail3';
 import {setupTools,restoreTools} from './jprail-tools.js?v=20261213-rail2';
 const $ = id => document.getElementById(id);
@@ -150,8 +150,28 @@ function renderColorLegend(features) {
  state.colorLegend=sorted;
  $('railLegendItems').innerHTML=sorted.map(info=>`<span title="${esc(info.basis)}"><i style="--rail:${info.color}"></i>${esc(info.label)}</span>`).join('')||'<span>当前筛选没有匹配线路</span>';
 }
+// The mobile browser toolbar and keyboard change viewport height while the
+// page scrolls. Keep the embedded map's layout height for this screen width.
+// A rotation or split-screen width change gets a fresh measurement.
+function stabilizeMobileMap(){
+ const frame=$('map').closest('.map-frame');
+ const mobile=matchMedia('(max-width:960px) and (pointer:coarse)');
+ let width;
+ function measure(){
+  const next=mobile.matches?document.documentElement.clientWidth:0;
+  if(width===next)return;
+  width=next;
+  frame.style.removeProperty('--mobile-map-height');
+  if(width)frame.style.setProperty('--mobile-map-height',Math.round(innerHeight*.59)+'px');
+ }
+ measure();
+ window.addEventListener('resize',measure);
+ mobile.addEventListener('change',measure);
+}
 function setupMap() {
- map=L.map('map',{preferCanvas:true,zoomAnimation:true,zoomAnimationThreshold:4,zoomControl:false,zoomSnap:0,zoomDelta:.25,scrollWheelZoom:false,inertiaMaxSpeed:850,inertiaDeceleration:2200,minZoom:4,maxZoom:18,maxBounds:[[22,119],[49,156.3]],maxBoundsViscosity:.8}).fitBounds(NATIONAL,{padding:[8,8]});
+ stabilizeMobileMap();
+ // The container ResizeObserver below handles actual layout changes.
+ map=L.map('map',{trackResize:false,preferCanvas:true,zoomAnimation:true,zoomAnimationThreshold:4,zoomControl:false,zoomSnap:0,zoomDelta:.25,scrollWheelZoom:false,inertiaMaxSpeed:850,inertiaDeceleration:2200,minZoom:4,maxZoom:18,maxBounds:[[22,119],[49,156.3]],maxBoundsViscosity:.8}).fitBounds(NATIONAL,{padding:[8,8]});
  for(const [name,z] of [['railLand',150],['railBase',200],['railContext',325],['railRoutes',350],['railInfrastructure',300],['railStations',450],['railBoundaries',475]])map.createPane(name).style.zIndex=z;
  map.getPane('railContext').style.pointerEvents='none';
  // A continuous zoom scales the previous raster between refreshes. Keep
