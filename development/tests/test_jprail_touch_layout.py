@@ -1,5 +1,5 @@
 """Trackpad input paths and non-overlapping responsive JPRail layouts."""
-from development.tests.test_jprail_filters import choose_operators
+from development.tests.test_jprail_filters import choose_operators, mock_facility_tiles
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from threading import Thread
@@ -97,8 +97,8 @@ class TouchAndLayout(unittest.TestCase):
             page.press('#stationSearch','Enter')
             page.wait_for_function('JPRail.state.detailStatus==="detail"')
             self.assertNotIn('pass-ranges-detail.json',requests)
-            self.assertIn('東京站',page.locator('.atlas-card').inner_text())
-            page.locator('.leaflet-popup-close-button').click()
+            self.assertIn('東京站',page.locator('#mapInfo').inner_text())
+            page.locator('#closeMapInfo').click()
             page.locator('#layerToggle').click()
             page.select_option('#baseMode','rail')
             self.assertIsNone(page.evaluate('JPRail.streets.getMap()'))
@@ -131,12 +131,12 @@ class TouchAndLayout(unittest.TestCase):
         context,page=self.page(viewport={'width':1440,'height':900})
         try:
             page.set_default_timeout(8000)
-            self.load(page,'?grade=subway&metro=tokyo&view=35.68,139.76,13')
+            self.load(page,'?view=35.68,139.76,13&baseMode=rail')
             page.wait_for_function('JPRail.state.detailStatus==="detail"')
             self.settle(page)
             point=page.evaluate("""()=>{
                 const {state:s,map:m}=JPRail,r=m.getContainer().getBoundingClientRect();
-                for(const l of [...s.layers.values()][0].getLayers())for(const part of l._parts)for(const v of part){
+                for(const l of [...s.layers.values()][0].getLayers().filter(l=>JPRail.subways.forFeature(l.feature)?.id==="subway:tokyo-metro:G"))for(const part of l._parts)for(const v of part){
                     const p=m.layerPointToContainerPoint(v);
                     if(p.x<150||p.y<100||p.x>r.width-130||p.y>r.height-130)continue;
                     if(s.stationLabels.targets.some(t=>Math.hypot(t.x-p.x,t.y-p.y)<20||
@@ -148,16 +148,20 @@ class TouchAndLayout(unittest.TestCase):
             page.mouse.move(*point)
             page.wait_for_selector('.leaflet-tooltip')
             page.mouse.click(*point)
-            page.wait_for_selector('.atlas-card')
-            if page.locator('[data-candidate]').count():page.locator('[data-candidate]').first.click()
-            page.locator('[data-only]').first.click()
-            page.wait_for_function('!!JPRail.state.isolated')
+            if page.locator('[data-candidate]').count():page.locator('[data-candidate]').filter(has_text='銀座線').click()
+            page.wait_for_function('JPRail.state.isolated==="subway:tokyo-metro:G"')
+            page.wait_for_selector('#lineHistory h3')
+            self.assertIn('銀座線',page.locator('#passDetail h2').inner_text())
+            self.assertEqual(page.locator('#passDetail h3').all_text_contents(),['建设历史','运营历史','现状'])
+            self.assertFalse(page.locator('#mapInfo').is_visible())
             for z in [9,12]:
                 page.evaluate('z=>JPRail.camera.setView(JPRail.map.getCenter(),z)',z)
                 self.settle(page)
                 self.assertTrue(page.evaluate("JPRail.state.paintFeatures.length>0&&JPRail.state.paintFeatures.every(f=>JPRail.subways.forFeature(f)?.id===JPRail.state.isolated)"))
             page.locator('#lineFocus').click()
             self.assertIsNone(page.evaluate('JPRail.state.isolated'))
+            self.assertFalse(page.locator('#detailPanel').is_visible())
+            page.select_option('#railGrade','subway')
             page.locator('#layerToggle').click()
             page.select_option('#contextMode','off')
             self.assertIsNone(page.evaluate('JPRail.state.contextLayer'))
@@ -165,15 +169,204 @@ class TouchAndLayout(unittest.TestCase):
             self.assertTrue(page.evaluate('JPRail.state.contextLayer.getLayers().every(l=>l.options.opacity===.8)'))
         finally:context.close()
 
+    def test_long_station_list_in_shared_detail_panel(self):
+        for width,height in [(390,844),(1440,900)]:
+            with self.subTest(width=width):
+                context,page=self.page(viewport={'width':width,'height':height},is_mobile=width<600,has_touch=width<600)
+                try:
+                    page.set_default_timeout(10000)
+                    self.load(page,'?view=35.68,139.76,13&baseMode=rail')
+                    page.fill('#stationSearch','東海道本線')
+                    page.press('#stationSearch','Enter')
+                    page.wait_for_selector('#lineHistory h3')
+                    self.settle(page)
+                    self.assertEqual(page.evaluate('JPRail.state.isolated'),'tokaido')
+                    self.assertIn('東海道本線',page.locator('#passDetail h2').inner_text())
+                    self.assertIn('1872',page.locator('#lineHistory').inner_text())
+                    self.assertEqual(page.evaluate('JPRail.state.paintFeatures.length'),3)
+                    self.assertLess(page.evaluate('JPRail.map.getZoom()'),9)
+                    self.assertTrue(page.evaluate('JPRail.state.stationLabels.pinSymbols.some(p=>p.name==="東京"&&p.diamond)&&!JPRail.state.stationLabels.majorNames.includes("東京")'))
+                    page.locator('#lineStops summary').click()
+                    self.assertGreater(len(page.locator('#lineStops p').inner_text().split(' · ')),150)
+                    self.assertTrue(page.locator('#detailPanel').evaluate('e=>{e.scrollTop=e.scrollHeight;return e.scrollTop>0}'))
+                    page.locator('#closeDetail').click()
+                    self.assertTrue(page.locator('#detailPanel').is_hidden())
+                    self.assertIsNone(page.evaluate('JPRail.state.isolated'))
+                    before=page.evaluate('JPRail.map.getZoom()')
+                    page.get_by_role('button',name='放大',exact=True).click()
+                    self.settle(page)
+                    self.assertAlmostEqual(page.evaluate('JPRail.map.getZoom()'),before+.25)
+                finally:context.close()
+
+    def test_pass_and_filters_lock_all_line_selection_paths(self):
+        context,page=self.page(viewport={'width':1440,'height':900})
+        try:
+            for query in ['pass=japan','grade=main&line=tokaido','metro=tokyo','operator=東日本旅客鉄道']:
+                self.load(page,'?'+query+'&focus=tokaido&only=1&view=35.68,139.76,13&baseMode=rail')
+                self.assertIsNone(page.evaluate('JPRail.state.isolated'))
+                self.assertGreater(page.locator('.rail-result-line:disabled').count(),0)
+                page.fill('#stationSearch','東海道本線')
+                self.assertNotIn('线路 · ',page.locator('#stationResults').inner_text())
+                page.fill('#stationSearch','東京駅')
+                page.press('#stationSearch','Enter')
+                self.assertEqual(page.locator('[data-locate]').count(),0)
+                page.locator('#closeMapInfo').click()
+                page.evaluate("""()=>{
+                   const {map:m,state:s}=JPRail;
+                   for(const l of [...s.layers.values()][0].getLayers())for(const part of l._parts){
+                    if(!part.length)continue;
+                    const layerPoint=part[0];
+                    m.fire('click',{layerPoint,containerPoint:m.layerPointToContainerPoint(layerPoint)});
+                    return;
+                   }
+                }""")
+                self.assertIsNone(page.evaluate('JPRail.state.isolated'))
+                self.assertEqual(page.locator('[data-candidate],#lineHistory').count(),0)
+                if 'pass=' in query:
+                    self.assertEqual(page.evaluate('JPRail.state.selected'),'japan')
+                    self.assertTrue(page.locator('.price-section').is_visible())
+            self.load(page,'?focus=tokaido&baseMode=rail')
+            page.wait_for_selector('#lineHistory h3')
+            page.locator('[data-pass="japan"]').click()
+            self.assertIsNone(page.evaluate('JPRail.state.isolated'))
+            self.assertEqual(page.locator('#lineHistory').count(),0)
+        finally:context.close()
+
+    def test_history_covers_every_selectable_line(self):
+        context,page=self.page(viewport={'width':1440,'height':900})
+        try:
+            self.load(page,'?baseMode=rail')
+            data=json.loads((ROOT/'assets/data/jprail/line-history.json').read_text())
+            self.assertEqual(set(page.locator('[data-route]').evaluate_all('(xs)=>xs.map(x=>x.dataset.line)')),set(data))
+            self.assertEqual(len(data),570)
+            for index,(key,row) in enumerate(data.items()):
+                self.assertTrue(row['build'] and row['operation'] and row['service'] and row['ref']>0,key)
+                page.evaluate('k=>[...document.querySelectorAll("[data-route]")].find(b=>b.dataset.line===k).click()',key)
+                if not index:page.wait_for_selector('#lineHistory h3')
+                self.assertTrue(page.evaluate('''k=>{
+                    const {state:s}=JPRail;
+                    return s.isolated===k&&s.stationPool.length>0&&document.querySelectorAll('#passDetail h3').length===3&&
+                        [...s.layers.values()].some(g=>g.getLayers().some(l=>l._parts?.length));
+                }''',key),key)
+        finally:context.close()
+
+    def test_zoom_matches_last_painted_basemap(self):
+        context,page=self.page(viewport={'width':1350,'height':890})
+        try:
+            self.load(page,'?view=35.68,139.76,11')
+            page.wait_for_function('!!JPRail.streets.getMap()')
+            page.evaluate("""()=>{
+                const {map:m,streets:s}=JPRail,g=s.getMap(),c=g.getCanvas(),b=m.getContainer().getBoundingClientRect();
+                const point=m.containerPointToLatLng([b.width*.68,b.height*.6]);
+                let last=g.project(point);
+                g.on('render',()=>{last=g.project(point)});
+                window.measure={frames:0,maxError:0};
+                function sample(){
+                    const r=c.getBoundingClientRect(),actual=L.point(r.x-b.x+last.x*r.width/c.clientWidth,r.y-b.y+last.y*r.height/c.clientHeight);
+                    measure.maxError=Math.max(measure.maxError,actual.distanceTo(m.latLngToContainerPoint(point)));
+                    measure.frames++;requestAnimationFrame(sample);
+                }
+                sample();
+            }""")
+            for delta in [1.5,-1.5,.23,-.23]:
+                page.evaluate('d=>JPRail.camera.zoomBy(d,L.point(235,203))',delta)
+                self.settle(page)
+            results=page.evaluate('measure')
+            self.assertGreater(results['frames'],5)
+            self.assertLess(results['maxError'],2,results)
+        finally:context.close()
+
+    def test_late_station_and_metro_responses_respect_newer_input(self):
+        context,page=self.page(viewport={'width':1440,'height':900})
+        try:
+            page.set_default_timeout(10000)
+            pending=[]
+            page.route('**/stations.json',lambda route:pending.append(route))
+            page.goto(self.base+'/JPRail.html?pass=japan&baseMode=rail',wait_until='domcontentloaded')
+            page.wait_for_function('window.JPRail?.state.selected==="japan"')
+            page.locator('#startDate').fill('2026-12-17')
+            self.assertTrue(page.locator('#stationSearch').is_disabled())
+            pending.pop().continue_()
+            page.wait_for_function('JPRail.state.stations.length>10000')
+            self.assertEqual(page.locator('#startDate').input_value(),'2026-12-17')
+            self.assertEqual(page.locator('[data-junction]').count(),14)
+            page.route('**/metro-ranges.json',lambda route:pending.append(route))
+            with page.expect_request('**/metro-ranges.json'):page.select_option('#railMetro','tokyo')
+            page.locator('[data-pass="hokkaido"]').click()
+            with page.expect_response('**/metro-ranges.json'):pending.pop().continue_()
+            page.wait_for_function('performance.getEntriesByType("resource").some(e=>e.name.endsWith("metro-ranges.json"))')
+            self.settle(page)
+            self.assertEqual(page.evaluate('JPRail.state.selected'),'hokkaido')
+            self.assertEqual(page.locator('#railMetro').input_value(),'')
+            self.assertIn('pass=hokkaido',page.url)
+        finally:context.close()
+
+    def test_local_layers_stay_painted_during_continuous_zoom(self):
+        context,page=self.page(viewport={'width':1280,'height':850})
+        try:
+            self.load(page,'?view=35.68,139.76,12&baseMode=rail')
+            page.wait_for_function('JPRail.state.detailStatus==="detail"')
+            self.settle(page)
+            # Sample visible ink only. No screenshot files or frame history.
+            for delta in [-1.2,1.2]:
+                result=page.evaluate("""delta=>new Promise(resolve=>{
+                    const {camera,map}=JPRail,thumb=document.createElement('canvas');
+                    thumb.width=128;thumb.height=80;
+                    const ctx=thumb.getContext('2d',{willReadFrequently:true}),empty=new Set();
+                    let frames=0;
+                    function sample(){
+                        const b=map.getContainer().getBoundingClientRect();
+                        for(const name of ['railLand','railRoutes','railStations']){
+                            const c=map.getPane(name).querySelector('canvas');
+                            if(!c||!c.width||!c.height){empty.add(name);continue;}
+                            const r=c.getBoundingClientRect();
+                            ctx.clearRect(0,0,128,80);
+                            ctx.drawImage(c,(r.x-b.x)/b.width*128,(r.y-b.y)/b.height*80,r.width/b.width*128,r.height/b.height*80);
+                            if(!ctx.getImageData(0,0,128,80).data.some((v,i)=>i%4===3&&v))empty.add(name);
+                        }
+                        frames++;
+                        if(camera.whenIdle()||frames>300)resolve({empty:[...empty],frames,idle:camera.whenIdle()});
+                        else requestAnimationFrame(sample);
+                    }
+                    camera.zoomBy(delta);sample();
+                })""",delta)
+                self.assertGreater(result['frames'],1)
+                self.assertTrue(result['idle'])
+                self.assertEqual(result['empty'],[])
+        finally:context.close()
+
+    def test_rapid_basemap_changes_cancel_old_callbacks(self):
+        context,page=self.page(viewport={'width':1150,'height':768})
+        try:
+            errors=[]
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            self.load(page)
+            page.wait_for_function('!!JPRail.streets.getMap()')
+            self.assertTrue(page.evaluate("""()=>{
+                const {streets:s,map:m}=JPRail,gl=s.getMap();
+                s.setMode('street');s.setMode('light');
+                if(s.getMap()!==gl)return false;
+                for(let i=0;i<4;i++){m.fire('resize');s.setMode('rail');s.setMode('street');}
+                m.fire('resize');s.setMode('rail');return true;
+            }"""))
+            self.settle(page)
+            self.assertEqual(page.locator('.street-surface').count(),0)
+            self.assertFalse(errors)
+        finally:context.close()
+
     def test_zoom_controls_are_reachable(self):
         context,page=self.page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
         try:
             self.load(page)
+            self.assertTrue(page.locator('#fitView').is_hidden())
+            page.select_option('#railGrade','main')
+            self.assertEqual(page.locator('#fitView').inner_text(),'定位筛选')
+            self.assertEqual(page.locator('.map-actions button:visible').count(),6)
             for width,height in [(320,640),(390,844),(844,390),(1440,900)]:
                 page.set_viewport_size({'width':width,'height':height})
                 self.settle(page)
                 page.locator('.jprail-zoom').scroll_into_view_if_needed()
-                self.assertTrue(page.evaluate("""()=>[...document.querySelectorAll('.jprail-zoom button,.map-actions button')].every(e=>{
+                self.assertTrue(page.evaluate("""()=>[...document.querySelectorAll('.jprail-zoom button,.map-actions button:not([hidden])')].every(e=>{
                     const b=e.getBoundingClientRect();return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)===e
                 })"""),width)
         finally:context.close()
@@ -185,10 +378,12 @@ class TouchAndLayout(unittest.TestCase):
             self.assertEqual(page.locator('.pass-card').evaluate_all('(xs)=>xs.slice(0,2).map(x=>x.dataset.pass)'),['japan','seishun18'])
             self.assertEqual(page.evaluate('JPRail.state.companyStations.length'),14)
             self.assertEqual(page.evaluate('JPRail.state.pinnedStations.length'),0)
+            mock_facility_tiles(page)
             page.locator('#infrastructure').check()
             for z in [8,10.5,13]:
                 page.evaluate('(z)=>JPRail.camera.setView([41.3,140.4],z)',z);self.settle(page)
                 if z>=10:page.wait_for_function('JPRail.state.detailStatus==="detail"')
+                page.wait_for_function('JPRail.state.facilities==="ready"')
                 self.assertTrue(page.evaluate('JPRail.map.hasLayer(JPRail.state.facilityColorOverlay)'))
                 rows=page.evaluate('JPRail.state.facilityColorOverlay.getLayers().filter(l=>l.feature.properties.name==="海峡線").map(l=>[l.feature.properties.name,l.options.color,l.options.weight])')
                 self.assertTrue(rows)

@@ -175,7 +175,11 @@ class BrowserTests(unittest.TestCase):
                     page.locator('#infrastructure').check()
                     self.assertTrue(page.evaluate('JPRail.map.hasLayer([...JPRail.state.layers.values()][0])'))
                     page.evaluate('() => {JPRail.map.setZoom(8,{animate:false});}')
-                    self.assertFalse(page.evaluate('JPRail.map.hasLayer([...JPRail.state.layers.values()][0])'))
+                    # External images are blocked in this context. A failed grid
+                    # must leave the local routes on the map.
+                    page.wait_for_function('JPRail.state.facilities==="error"')
+                    self.assertTrue(page.evaluate('JPRail.map.hasLayer([...JPRail.state.layers.values()][0])'))
+                    self.assertFalse(page.locator('#railLegendItems').evaluate('e=>e.hidden'))
                     # A pass replaces the entire visible route layer. Switching
                     # passes must not retain the previous pass or the full map.
                     page.locator('[data-pass="japan"]').click()

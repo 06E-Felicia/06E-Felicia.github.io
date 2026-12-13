@@ -111,6 +111,11 @@ class PaletteBrowser(unittest.TestCase):
                                 self.assertTrue(page.evaluate("JPRail.state.stationLabels.pinSymbols.some(p=>p.name==='東京'&&p.diamond)"))
                                 self.assertNotIn(name,page.evaluate('JPRail.state.stationLabels.majorNames'))
                                 continue
+                            if name=='大阪' and zoom==9:
+                                # These two separate stations are closer than their combined symbol radii.
+                                self.assertTrue(page.evaluate("JPRail.state.stationLabels.pinSymbols.some(p=>p.name==='新大阪'&&p.diamond)"))
+                                self.assertNotIn('大阪',page.evaluate('JPRail.state.stationLabels.majorNames'))
+                                continue
                             self.assertEqual(page.evaluate('(n)=>JPRail.state.stationLabels.majorNames.filter(x=>x===n).length',name),1)
                             # Inspect the actual canvas ink in both annuli, not
                             # just a semantic flag or the rendering call itself.
@@ -205,6 +210,9 @@ class PaletteBrowser(unittest.TestCase):
                         self.assertFalse(page.locator('#infrastructure').is_checked())
                         self.assertTrue(page.locator('#infrastructure').is_disabled())
                         self.assertTrue(page.locator('#passDetail').is_visible())
+                        self.assertEqual(page.locator('#passDetail > .pass-block > h3').all_text_contents(),
+                                         ['价格','使用须知','适用列车','适用范围'])
+                        self.assertGreater(page.locator('#passDetail .price-section tbody tr').count(),0)
                         counts['views']+=1
                         # A real point on a longest source line, rather than an
                         # empty bounding-box centre, exercises the detailed LOD.

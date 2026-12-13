@@ -66,7 +66,7 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getL
      const t=pinned.get(s[0]);return !t||Math.hypot(s[1]-t[1],(s[2]-t[2])*.82)>=.0055;
     });
     this.items=[...pins.map(pin=>({s:pin.station,pin,hub:true,major:isMajorStation(pin.station)})),...available.map(s=>({s,hub:isMajorStation(s)||Boolean(s.metroEnd),major:isMajorStation(s),pin:null}))]
-     .sort((a,b)=>({boundary:3,restriction:2,terminus:1}[b.pin?.role]||0)-({boundary:3,restriction:2,terminus:1}[a.pin?.role]||0)||Number(Boolean(b.pin))-Number(Boolean(a.pin))||Number(b.hub)-Number(a.hub)||(HUBS.get(a.s[0])??999)-(HUBS.get(b.s[0])??999)||compare(a.s[0],b.s[0]));
+     .sort((a,b)=>Number(isCompanyPin(b.pin))-Number(isCompanyPin(a.pin))||({boundary:3,restriction:2,terminus:1}[b.pin?.role]||0)-({boundary:3,restriction:2,terminus:1}[a.pin?.role]||0)||Number(Boolean(b.pin))-Number(Boolean(a.pin))||Number(b.hub)-Number(a.hub)||(HUBS.get(a.s[0])??999)-(HUBS.get(b.s[0])??999)||compare(a.s[0],b.s[0]));
    }
    const size=map.getSize(),ratio=Math.min(devicePixelRatio||1,2),z=map.getZoom(),all=z>=(density==="dense"?14:16)&&density!=="sparse"&&density!=="off",emphasizeHubs=z<12,bounds=map.getBounds();
    const canvas=this.canvas;canvas.width=size.x*ratio;canvas.height=size.y*ratio;canvas.style.width=size.x+'px';canvas.style.height=size.y+'px';
@@ -79,9 +79,11 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getL
    // One symbol per visible station complex, even when several platforms or
    // companies share its name. These come only from the currently allowed
    // station pool; selecting a pass never introduces out-of-range hubs.
+   const diamonds=new Map(pins.filter(isCompanyPin).map(p=>[p.name,map.latLngToContainerPoint([p.station[1],p.station[2]])]));
    const majorStations=new Map(),majorSymbols=[],majorLabelNames=[];
    for(const item of this.items)if(emphasizeHubs&&item.major&&!outerPin(item.pin)&&!isCompanyPin(item.pin)&&!majorStations.has(item.s[0])&&bounds.contains([item.s[1],item.s[2]])) {
     const p=map.latLngToContainerPoint([item.s[1],item.s[2]]);
+    if(diamonds.has(item.s[0])||[...diamonds.values()].some(d=>d.distanceTo(p)<16))continue;
     if(z<8&&majorSymbols.some(m=>Math.hypot(m.x-p.x,m.y-p.y)<(z<7?28:16)))continue;
     majorStations.set(item.s[0],item);
     majorSymbols.push({name:item.s[0],x:p.x,y:p.y,radius:5.4});
@@ -187,14 +189,14 @@ export function createStationLabels(map,getStations,onRender,getPins=()=>[],getL
    }
    // A single coordinate, paint and transform keeps both rings concentric
    // throughout wheel, pinch, button zooms and drags, including fractional zoom.
-   for(const p of pinSymbols) {
+   for(const p of pinSymbols.sort((a,b)=>Number(a.diamond)-Number(b.diamond))) {
     ctx.save();ctx.strokeStyle=p.color;ctx.fillStyle='#fffefa';
-    if(!p.major){ctx.beginPath();ctx.arc(p.x,p.y,3.4,0,Math.PI*2);ctx.fill();ctx.lineWidth=1.5;ctx.stroke();}
+    if(!p.major&&!p.diamond){ctx.beginPath();ctx.arc(p.x,p.y,3.4,0,Math.PI*2);ctx.fill();ctx.lineWidth=1.5;ctx.stroke();}
     if(['boundary','terminus'].includes(p.role)&&!p.diamond){
      ctx.setLineDash([]);ctx.lineWidth=p.role==='boundary'?2.2:1.5;
      ctx.beginPath();ctx.arc(p.x,p.y,p.radius,0,Math.PI*2);ctx.stroke();
     }
-    if(p.diamond){ctx.setLineDash([]);ctx.strokeStyle='#116979';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x,p.y-8.5);ctx.lineTo(p.x+8.5,p.y);ctx.lineTo(p.x,p.y+8.5);ctx.lineTo(p.x-8.5,p.y);ctx.closePath();ctx.stroke();}
+    if(p.diamond){ctx.setLineDash([]);ctx.strokeStyle='#116979';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x,p.y-8.5);ctx.lineTo(p.x+8.5,p.y);ctx.lineTo(p.x,p.y+8.5);ctx.lineTo(p.x-8.5,p.y);ctx.closePath();ctx.fill();ctx.stroke();}
     ctx.restore();
    }
    onRender({targets,routeLabels,count:names.length,names,texts,pinnedNames,boundaryNames,companyNames,pinnedBoxes,uiBoxes,pinSymbols,majorNames:majorSymbols.map(p=>p.name),majorSymbols,majorLabelNames,sortBuilds:this.sortBuilds,renderMs:performance.now()-started,mode:density==='off'?'仅边界与标记':all?'当前视野全部车站':z<7?'主要枢纽':'区域车站'});

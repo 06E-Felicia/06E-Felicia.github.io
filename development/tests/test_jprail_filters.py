@@ -18,6 +18,12 @@ ROOT=Path(__file__).resolve().parents[2]
 DATA=ROOT/'assets/data/jprail'
 
 
+def mock_facility_tiles(page):
+    """Exercise successful raster handoff while all public URLs are blocked."""
+    page.route('**/standard/**/*.png',lambda r:r.fulfill(content_type='image/svg+xml',
+               body='<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'))
+
+
 def choose_operators(page,values):
     """Set the serialized selection for non-UI catalogue regressions.
 
@@ -202,7 +208,10 @@ class FilterBrowser(unittest.TestCase):
         self.assertEqual(page.evaluate('JPRail.state.displayed.length'),10)
         page.locator('#resetView').click()
         page.evaluate('JPRail.camera.setView([35.68,139.76],8)')
+        mock_facility_tiles(page)
         page.locator('#infrastructure').check()
+        page.wait_for_function('JPRail.state.facilities==="ready"')
+        self.assertFalse(page.evaluate('JPRail.map.hasLayer([...JPRail.state.layers.values()][0])'))
         self.assertTrue(page.evaluate('JPRail.state.facilityColorOverlay.getLayers().some(l=>l.options.color==="#FF9500")'))
         page.locator('#showSubway').uncheck()
         self.assertTrue(page.locator('#infrastructure').is_disabled())

@@ -46,7 +46,7 @@ export function createSubways({systems, basis}) {
     durations: options.map(option => option.duration),
     selectors: product.sections && !product.fullLinesExcept ? [] : selectorsFor(product.systemIds, product.fullLinesExcept),
     scope: product.scope ?? issuer + '全线。',
-    note: '地图显示本券的地铁范围，其他交通权益见下方及官方范围。',
+    note: '地图显示本券的地铁范围，其他交通权益见使用须知和官方范围。',
     trains: '在适用区间内可不限次数乘坐地铁。',
     exceptions,
     eligibility: product.eligibility ?? '一般乘客均可购买。',

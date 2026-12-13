@@ -1,68 +1,163 @@
-// A real white street basemap. Its local style omits rail/transit symbols so
-// pass filtering never leaves unrelated railway lines visible underneath.
+// Keep one WebGL surface for both online styles. Switching to the local
+// outline cancels all outstanding work, including the bridge's resize work.
 export function createStreetMap(map,onStatus) {
- let mode="light",layer,gl,timeout,resizeFrame=0,generation=0,tiles=0,status='loading';
- // The bridge changes its div/transform after a panel resize. Explicitly
- // synchronize the public GL camera and repaint after it, so a correct
- // projection cannot leave the previously painted coastline on screen.
- const resizeGL=()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>{
-  resizeFrame=0;if(!gl)return;gl.resize();const center=map.getCenter();
-  gl.jumpTo({center:[center.lng,center.lat],zoom:map.getZoom()-1});gl.triggerRepaint();
- });};
- map.on('resize moveend',resizeGL);
- map.once('unload',()=>{cancelAnimationFrame(resizeFrame);map.off('resize moveend',resizeGL);clearTimeout(timeout);});
  const statusEl=document.getElementById('basemapStatus'),retry=document.getElementById('retryBasemap');
- const report=(next,message)=>{
-  status=next;statusEl.textContent=message;retry.hidden=next==='ready'||next==='loading';
-  if(layer)layer.getContainer().style.opacity=next==='ready'?'1':'0';
-  onStatus({status:next,tiles,message});
- };
- const load=async()=>{
-  if(mode==='rail')return;
-  const attempt=++generation;clearTimeout(timeout);if(layer){map.removeLayer(layer);layer=null;}gl=null;tiles=0;
-  report('loading','白色街道底图载入中…');
-  try {
-   if(!window.maplibregl||!window.L.maplibreGL||(typeof maplibregl.supported==='function'&&!maplibregl.supported()))throw new Error('当前浏览器不支持街道底图所需的 WebGL');
-   const response=await fetch('assets/data/jprail/streets-style.json',{cache:'no-cache'});if(!response.ok)throw new Error('底图样式读取失败');
-   const style=await response.json();if(attempt!==generation)return;
-   if(mode==='light'){
-    for(const item of style.layers){
-     const paint=item.paint??={};
-     if(item.id==='background')paint['background-color']='#fcfaf4';
-     if(item.id==='water')paint['fill-color']='#d6e9ed';
-     if(item.type==='line')paint['line-opacity']=['interpolate',['linear'],['zoom'],6,0.12,13,0.4,16,0.65];
-     if(item.type==='fill'&&item.id!=='water')paint['fill-opacity']=0.28;
-     if(item.type==='symbol'){
-      if(!/^label_(city|city_capital|state)$/.test(item.id))item.layout={...item.layout,visibility:'none'};
-      paint['text-color']='#687f86';paint['text-opacity']=0.66;
-     }
+ const picker=document.getElementById('baseMode');
+ const requested=new URLSearchParams(location.search).get('baseMode');
+ if([...picker.options].some(o=>o.value===requested))picker.value=requested;
+ let mode=picker.value,layer,gl,timeout,attempt=0,tiles=0,status,request,styles;
+ const caption=()=>mode==='light'?'轻简底图':mode==='street'?'街道底图':'纯铁路图';
+ function report(next,message){
+  if(status===next&&message===statusEl.textContent)return;
+  status=next;statusEl.textContent=message;retry.hidden=next!=='error';
+  onStatus({status,tiles,message});
+ }
+ function dispose(){
+  attempt++;clearTimeout(timeout);request?.abort();
+  if(layer&&map.hasLayer(layer))map.removeLayer(layer);
+  gl=layer=null;tiles=0;
+ }
+ function makeStyles(street){
+  const light=structuredClone(street);
+  for(const item of light.layers){
+   const paint=item.paint??={};
+   if(item.id==='background')paint['background-color']='#fcfaf4';
+   if(item.id==='water')paint['fill-color']='#d6e9ed';
+   if(item.type==='line')paint['line-opacity']=['interpolate',['linear'],['zoom'],6,0.12,13,0.4,16,0.65];
+   if(item.type==='fill'&&item.id!=='water')paint['fill-opacity']=0.28;
+   if(item.type==='symbol'){
+    if(!/^label_(city|city_capital|state)$/.test(item.id))item.layout={...item.layout,visibility:'none'};
+    paint['text-color']='#687f86';paint['text-opacity']=0.66;
+   }
+  }
+  return {street,light};
+ }
+ function applyStyle(){
+  if(!layer?.styleReady)return;
+  if(layer.styleMode===mode)return;
+  const previous=styles[layer.styleMode].layers;
+  for(const [i,item] of styles[mode].layers.entries()){
+   for(const field of ['paint','layout']){
+    const before=previous[i][field]||{},after=item[field]||{};
+    for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+     if(JSON.stringify(before[key])===JSON.stringify(after[key]))continue;
+     if(field==='paint')gl.setPaintProperty(item.id,key,after[key]??null);
+     else gl.setLayoutProperty(item.id,key,after[key]??null);
     }
    }
-   maplibregl.setWorkerCount(1);
-   // The padded overview crosses 180E. Allow the GL world to wrap rather
-   // than clamping its centre away from Leaflet's Japan view.
-   layer=L.maplibreGL({style,pane:'railBase',padding:.15,updateInterval:32,interactive:false,renderWorldCopies:true,fadeDuration:0,localIdeographFontFamily:'Hiragino Kaku Gothic ProN, PingFang SC, sans-serif',attributionControl:false}).addTo(map);
-   layer.getContainer().style.opacity='0';gl=layer.getMaplibreMap();resizeGL();
-   const ready=()=>{
-    if(attempt!==generation||status==='ready')return;
-    const rendered=gl.queryRenderedFeatures({layers:['water','landuse_residential','highway_minor','highway_major_inner']}).length;
-    if(rendered>0){tiles=Math.max(tiles,1);clearTimeout(timeout);report('ready',mode==='light'?'轻简底图':'街道底图');}
-   };
-   gl.on('sourcedata',event=>{if(event.sourceId==='openmaptiles'&&event.sourceDataType==='content'&&(event.coord||event.tile)){tiles++;ready();}});
-   gl.on('idle',ready);gl.on('render',ready);
-   gl.on('error',event=>{console.warn('Street basemap:',event.error?.message||'source unavailable');if(attempt===generation&&tiles===0)report('error','街道底图连接失败，线路仍可浏览');});
-   timeout=setTimeout(()=>{if(attempt===generation&&status!=='ready')report('error','街道底图暂未响应，请重试');},12000);
-  } catch(error){if(attempt===generation)report('error',error.message||'街道底图载入失败');}
- };
- retry.addEventListener('click',load);
- map.attributionControl.addAttribution('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OSM</a>');
- function setMode(next){
-  mode=next;
-  if(mode==='rail'){
-   generation++;clearTimeout(timeout);
-   if(layer)map.removeLayer(layer);
-   gl=layer=null;tiles=0;report('ready','纯铁路图');
-  }else load();
+  }
+  layer.styleMode=mode;
  }
+ async function load(){
+  dispose();
+  if(mode==='rail'){report('ready',caption());return;}
+  const token=attempt;
+  report('loading','正在加载底图…');
+  try{
+   if(!window.maplibregl||!window.L.MaplibreGL||maplibregl.supported?.()===false)throw new Error('无法使用 WebGL，已显示本地轮廓');
+   request=new AbortController();
+   timeout=setTimeout(()=>{
+    if(token!==attempt||status==='ready')return;
+    report('error','底图响应较慢，线路仍可浏览');
+   },12000);
+   if(!styles){
+    const response=await fetch('assets/data/jprail/streets-style.json',{signal:request.signal});
+    if(!response.ok)throw new Error('底图样式读取失败');
+    const style=await response.json();
+    if(token!==attempt)return;
+    styles=makeStyles(style);
+   }
+   // The upstream bridge schedules a second camera jump after every resize,
+   // even after removal. Size and place the surface in the same layout pass.
+   const Bridge=L.MaplibreGL.extend({
+    // jumpTo updates GL's camera before its pixels reach the canvas. Keep
+    // the *last rendered* image in Leaflet coordinates until the next paint.
+    onAdd(m){
+     L.MaplibreGL.prototype.onAdd.call(this,m);
+     this._glMap.getCanvas().style.transformOrigin='0 0';
+     this._painted=()=>{
+      const g=this._glMap;if(!g||!this._map)return;
+      const center=g.getCenter();
+      this._frame={center:L.latLng(center.lat,center.lng),zoom:g.getZoom()+1};
+      this._align();
+     };
+     this._glMap.on('render',this._painted);
+     m.on('zoom move resize',this._align,this);
+     this._painted();
+    },
+    onRemove(m){
+     m.off('zoom move resize',this._align,this);
+     this._glMap?.off('render',this._painted);
+     this._frame=null;
+     L.MaplibreGL.prototype.onRemove.call(this,m);
+    },
+    _align(){
+     const m=this._map,f=this._frame;
+     if(!f||!m||m._animatingZoom)return;
+     const scale=m.getZoomScale(m.getZoom(),f.zoom);
+     const origin=m.project(f.center).subtract(m.getPixelOrigin()).subtract(L.DomUtil.getPosition(this._container));
+     const half=this.getSize().multiplyBy(scale/2);
+     L.DomUtil.setTransform(this._glMap.getCanvas(),origin.subtract(half),scale);
+    },
+    _update(){
+     L.MaplibreGL.prototype._update.call(this);
+     this._align();
+    },
+    _resize(){
+     if(!this._map||!this._glMap)return;
+     this._resizeContainer();
+     this._glMap.resize();
+     this._update();
+    },
+    _transitionEnd(){
+     if(this._map&&this._glMap)this._zoomEnd();
+    }
+   });
+   maplibregl.setWorkerCount(1);
+   layer=new Bridge({style:structuredClone(styles[mode]),pane:'railBase',padding:.15,updateInterval:32,trackResize:false,
+    interactive:false,renderWorldCopies:true,fadeDuration:0,localIdeographFontFamily:'Hiragino Kaku Gothic ProN, PingFang SC, sans-serif',attributionControl:false});
+   layer.styleMode=mode;
+   layer.addTo(map);
+   gl=layer.getMaplibreMap();
+   const container=layer.getContainer();
+   container.classList.add('street-surface');
+   const ready=()=>{
+    if(token!==attempt||status==='ready'||!tiles)return;
+    // Wait for a painted viewport rather than exposing a mostly blank map
+    // when the first off-screen tile arrives.
+    if(!gl.queryRenderedFeatures({layers:['water','landuse_residential','highway_minor','highway_major_inner']}).length)return;
+    clearTimeout(timeout);
+    container.classList.add('painted');
+    report('ready',caption());
+   };
+   gl.on('style.load',()=>{
+    if(token!==attempt)return;
+    layer.styleReady=true;applyStyle();
+   });
+   gl.on('sourcedata',event=>{
+    if(token===attempt&&event.sourceId==='openmaptiles'&&event.sourceDataType==='content')tiles++;
+   });
+   gl.on('render',()=>{
+    if(token===attempt&&status!=='ready'&&(gl.areTilesLoaded()||status==='error'))ready();
+   });
+   gl.on('idle',ready);
+   gl.on('error',()=>{
+    if(token===attempt&&!tiles&&status==='loading')report('error','街道底图连接失败，线路仍可浏览');
+   });
+  }catch(error){
+   if(token!==attempt)return;
+   dispose();report('error',error.message||'街道底图载入失败');
+  }
+ }
+ function setMode(next){
+  if(mode===next)return;
+  mode=next;
+  if(next==='rail'||!gl){load();return;}
+  applyStyle();
+  if(status==='ready')report('ready',caption());
+ }
+ retry.addEventListener('click',load);
+ map.once('unload',dispose);
+ map.attributionControl.addAttribution('<a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OSM</a>');
  load();return {setMode,retry:load,getMap:()=>gl,getStatus:()=>({status,tiles})};
 }

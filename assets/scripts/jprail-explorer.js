@@ -11,13 +11,17 @@ const position=s=>[s[1],s[2]];
 const near=(s,t)=>Math.hypot(s[1]-t[1],(s[2]-t[2])*.82)<.0055;
 const swatch=c=>`<i style="--ink-line:${c}"></i>`;
 
-export function createExplorer({map,camera,state,subways,railColors,routeFilters,railColorInfo,featureBounds,linePopup,esc,changeRouteFilters,operatorPicker,redraw}){
+export function createExplorer({map,camera,state,subways,railColors,routeFilters,railColorInfo,featureBounds,renderDetail,canSelect,esc,changeRouteFilters,operatorPicker,redraw,updateTools,goToMap}){
  const input=$('stationSearch'),results=$('stationResults'),list=$('railResults');
  const byName=new Map(),stationIndex=[],lookup=new Map();
- let candidatePoint,candidates=[],groups=[],active=null,hover=null,marker,overlay,choices=[],cursor=-1,frame;
+ let candidates=[],groups=[],hover=null,marker,overlay,choices=[],cursor=-1,frame;
  const isVisible=s=>$('showSubway').checked||!subways.forStation(s);
- const id=f=>subways.forFeature(f)?.id??routeFilters.familyOf(f)?.id??(railColors.operatorOf(f.properties.operator)+'|'+f.properties.name);
- const name=f=>subways.forFeature(f)?.name||routeFilters.familyOf(f)?.label||f.properties.name;
+ // Through lines split at a JR company interface still have one full-line view.
+ const through=new Set(['北陸新幹線','本四備讃線','大糸線']);
+ const name=f=>subways.forFeature(f)?.name||routeFilters.familyOf(f)?.label||
+  (f.properties.operator==='三国芦原線'?'三国芦原線':f.properties.name);
+ const id=f=>subways.forFeature(f)?.id??routeFilters.familyOf(f)?.id??
+  ((through.has(name(f))?'JR':railColors.operatorOf(f.properties.operator))+'|'+name(f));
  const operator=f=>subways.forFeature(f)?.operator||JR_OPERATORS[f.properties.operator]||railColors.operatorOf(f.properties.operator);
  const label=f=>subways.forFeature(f)?.label||operator(f)+' · '+name(f);
  const kind=f=>ROUTE_GRADES[routeFilters.gradeOf(f)]||railColorInfo(f).label;
@@ -30,49 +34,70 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
  const removeMarker=()=>{if(marker)marker.remove();marker=null;};
  function repaint(){
   overlay?.remove();overlay=null;
-  const highlighted=hover||active;if(!highlighted||state.isolated)return;
-  const selected=shown().filter(l=>id(l.feature)===highlighted);
+  const highlighted=hover;if(!highlighted||state.isolated||!canSelect())return;
+  const selected=shown().filter(l=>id(l.feature)===highlighted&&l.getLatLngs().length);
   overlay=L.layerGroup().addTo(map);
   for(const rim of [true,false])for(const l of selected){
    L.polyline(l.getLatLngs(),{renderer,interactive:false,weight:l.options.weight+(rim?6:2),color:rim?'#fff':l.options.color}).addTo(overlay);
   }
  }
  const focused=features=>state.isolated?features.filter(f=>id(f)===state.isolated):features;
- function reset(){
-  close();state.isolated=null;
-  active=hover=null;removeMarker();tip.remove();repaint();$('lineFocus')?.remove();
+ const info=$('mapInfo'),body=info.querySelector('.atlas-card');
+ function closeCard(){
+  info.hidden=true;body.replaceChildren();removeMarker();
  }
- function focus(group,fit=true,only=false){
-  if(!group)return;
+ function showCard(title,html){
+  clearHover();map.closePopup();close();
+  if(!$('layerPanel').hidden)$('layerToggle').click();
+  document.querySelector('.rail-legend').open=false;
+  $('mapInfoTitle').textContent=title;
+  body.innerHTML=html;body.scrollTop=0;info.hidden=false;
+ }
+ $('closeMapInfo').onclick=()=>{closeCard();map.getContainer().focus({preventScroll:true});};
+ map.on('movestart',closeCard);
+ document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||info.hidden||$('aboutDialog').open)return;
+  e.preventDefault();$('closeMapInfo').click();
+ });
+ const activeGroup=()=>groups.find(g=>g.id===state.isolated);
+ function clearFocus(render=true){
+  closeCard();clearHover();
+  const isolated=state.isolated;
+  state.isolated=null;
+  overlay?.remove();overlay=null;$('lineFocus')?.remove();
+  if(isolated)renderDetail();
+  if(render){
+   if(isolated)redraw();
+   updateTools();
+  }
+ }
+ function reset(){close();clearFocus(false);}
+ function fitActive(){
+  const group=activeGroup();if(!group)return false;
+  const bounds=L.latLngBounds([]);
+  for(const f of group.features)bounds.extend(featureBounds(f));
+  if(bounds.isValid())camera.fitBounds(bounds,{paddingTopLeft:[36,map.getSize().x<650?133:94],paddingBottomRight:[36,60],maxZoom:14});
+  return true;
+ }
+ function focus(group,fit=true){
+  if(!group||!canSelect())return;
   if($('infrastructure').checked)$('infrastructure').click();
-  map.closePopup();active=group.id;hover=null;tip.remove();
-  const previous=state.isolated;
-  state.isolated=only?active:null;
-  if(previous!==state.isolated)redraw();
-  const b=L.latLngBounds([]);for(const f of group.features)b.extend(featureBounds(f));
-  if(fit&&b.isValid())camera.fitBounds(b,{padding:[42,64],maxZoom:14});
-  repaint();
-  $('lineFocus')?.remove();
-  const cancel=document.createElement('button');cancel.id='lineFocus';cancel.dataset.group=group.id;cancel.dataset.only=String(only);cancel.textContent=(only?'仅看 ':'')+group.label+' ×';cancel.title='取消线路高亮';
-  cancel.onclick=()=>{active=null;state.isolated=null;cancel.remove();redraw();};
+  closeCard();clearHover();close();map.closePopup();
+  if(document.body.classList.contains('atlas-full'))$('fullMap').click();
+  if(!$('layerPanel').hidden)$('layerToggle').click();
+  document.querySelector('.rail-legend').open=false;
+  list.parentElement.open=false;
+  state.isolated=group.id;
+  const cancel=$('lineFocus')||document.createElement('button');
+  cancel.id='lineFocus';cancel.dataset.group=group.id;cancel.dataset.only='true';
+  cancel.textContent=group.label+' ×';cancel.title='退出单线查看';
+  cancel.onclick=()=>clearFocus();
   document.querySelector('.map-frame').append(cancel);
+  renderDetail();redraw();updateTools();
+  if(fit){goToMap();fitActive();}
  }
- function showPopup(point,html){
-  L.popup({maxWidth:Math.min(310,map.getSize().x-70),maxHeight:Math.max(130,map.getSize().y-146),autoPanPaddingTopLeft:[18,62],autoPanPaddingBottomRight:[18,44]})
-   .setLatLng(point).setContent(`<div class="atlas-card">${html}</div>`).openOn(map);
- }
- function groupButton(g,action='locate'){
-  const f=g.features[0];
-  return `<button data-${action}="${groups.indexOf(g)}">${swatch(railColorInfo(f).color)}${esc(g.label)} · ${esc([...g.ops].join(' / '))}</button>`;
- }
- function lineCard(group,point,source){
-  if(!group)return;
-  const f=source||group.features[0],keys=new Set(group.features.map(track));
-  const stops=[...new Set(state.stationPool.filter(s=>keys.has(key(s))).map(s=>s[0]))].sort((a,b)=>a.localeCompare(b,'ja'));
-  const i=groups.indexOf(group);
-  showPopup(point,`${linePopup(f,!!state.selected)}<p>${esc(kind(f))} · ${esc([...group.ops].join(' / '))}</p>
-    <button data-locate="${i}">定位全段</button> <button data-highlight="${i}">突出显示</button> <button data-only="${i}">单独查看</button>
-    <details><summary>范围内收录站名 · ${stops.length}（非停站顺序）</summary>${stops.map(esc).join(' · ')}</details>`);
+ function pinCard(pin){
+  showCard(pin.name,`<p>${esc(pin.note)}</p>`);
  }
  function stationCard(s){
   const pool=new Set(state.stationPool.filter(t=>t[0]===s[0]&&near(s,t)).map(key)),seen=new Set(),lines=[];
@@ -81,17 +106,18 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    const f=lookup.get(key(t));if(!f)continue;
    const g=groupOf(f),matched=pool.has(key(t))&&g;
    const token=label(f)+'|'+!!matched;if(seen.has(token))continue;seen.add(token);
-   lines.push(matched?`<button data-locate="${groups.indexOf(g)}">${swatch(railColorInfo(f).color)}${esc(label(f))}</button>`:`<p>${esc(label(f))} · 当前未匹配</p>`);
+   lines.push(matched&&canSelect()?`<button data-locate="${groups.indexOf(g)}">${swatch(railColorInfo(f).color)}${esc(label(f))}</button>`:`<p>${esc(label(f))}${matched?'':' · 当前未匹配'}</p>`);
   }
-  showPopup(position(s),`<strong>${esc(s[0])}站</strong><p>同名邻近站点 · ${seen.size} 条记录</p>${[...new Set(lines)].join('')}
+  showCard(s[0]+'站',`<p>同名邻近站点 · ${seen.size} 条记录</p>${lines.join('')}
    ${pins.map(p=>'<p>'+esc(p.note)+'</p>').join('')}${state.selected?'<p>仅按本券图示范围匹配，乘车与上下车限制见票券详情。</p>':''}`);
  }
- map.getContainer().addEventListener('click',e=>{
-  const b=e.target.closest('.atlas-card button');if(!b)return;
-  const [action,index]=Object.entries(b.dataset)[0],g=groups[Number(index)];
-  if(action==='candidate')lineCard(g,candidatePoint,candidates.find(f=>id(f)===g.id));
-  else if(action==='only')focus(g,true,true);
-  else focus(g,action==='locate');
+ body.addEventListener('click',e=>{
+  const button=e.target.closest('button');if(!button)return;
+  const [action,index]=Object.entries(button.dataset)[0];
+  if(action==='candidate'){
+   const f=candidates[Number(index)];
+   if(f)focus(groupOf(f));
+  }else if(action==='locate')focus(groups[Number(index)]);
  });
  function hits(point){
   const tolerance=matchMedia('(pointer:coarse)').matches?13:7;
@@ -106,15 +132,15 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
   return [...nearest.values()].sort((a,b)=>a.d-b.d).map(x=>x.f);
  }
  map.on('click',e=>{
-  clearHover();
+  closeCard();clearHover();
+  if(state.facilities==='ready')return;
   const p=e.containerPoint;
   const station=state.stationLabels.targets?.find(t=>Math.hypot(t.x-p.x,t.y-p.y)<9||(p.x>=t.box[0]&&p.x<=t.box[2]&&p.y>=t.box[1]&&p.y<=t.box[3]));
   if(station){stationCard(station.s);return;}
-  candidatePoint=e.latlng;
+  if(!canSelect()||state.isolated)return;
   candidates=hits(e.layerPoint);
-  const matches=candidates.map(groupOf).filter(Boolean);
-  if(matches.length>1)showPopup(e.latlng,'<strong>附近线路</strong>'+matches.map(g=>groupButton(g,'candidate')).join(''));
-  else if(matches.length)lineCard(matches[0],e.latlng,candidates[0]);
+  if(candidates.length>1)showCard('附近线路',candidates.map((f,i)=>`<button data-candidate="${i}">${swatch(railColorInfo(f).color)}${esc(label(f))}</button>`).join(''));
+  else if(candidates.length)focus(groupOf(candidates[0]));
  });
  function clearHover(){
   cancelAnimationFrame(frame);tip.remove();map.getContainer().style.cursor='';
@@ -122,7 +148,7 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
  }
  map.on('movestart mouseout',clearHover);
  map.on('mousemove',e=>{
-  if(e.originalEvent.buttons||e.originalEvent.target.closest('.leaflet-popup,.leaflet-control')||!camera.whenIdle())return;
+  if(!canSelect()||state.isolated||!info.hidden||e.originalEvent.buttons||e.originalEvent.target.closest('.leaflet-popup,.leaflet-control')||!camera.whenIdle())return;
   cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
    const [f]=hits(e.layerPoint);if(!f){clearHover();return;}
    if(hover!==id(f)){
@@ -131,21 +157,32 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    }else tip.setLatLng(e.latlng);
   });
  });
- function directory(features){
+ function directory(features,keep=false){
+  const query=keep?$('routeQuery')?.value:'',offset=keep?list.scrollTop:0;
+  const editing=keep&&document.activeElement===$('routeQuery');
   const table=new Map();
   for(const f of features){
    const k=id(f);
    if(!table.has(k))table.set(k,{id:k,label:name(f),features:[],ops:new Set()});
    const g=table.get(k);g.ops.add(operator(f));g.features.push(f);
   }
+  // Switching precision only replaces source geometry. Keep the current
+  // search input, focus, scroll offset and button indices when groups agree.
+  if(keep&&groups.length&&groups.length===table.size&&groups.every(g=>table.has(g.id))){
+   groups=groups.map(g=>table.get(g.id));return;
+  }
   groups=[...table.values()].sort((a,b)=>a.label.localeCompare(b.label,'ja'));
   list.parentElement.querySelector('summary').textContent='匹配线路 · '+groups.length;
-  list.innerHTML='<input type="search" id="routeQuery" placeholder="搜索线路 / 运营方" aria-label="搜索匹配线路">'+groups.map((g,i)=>`<button class="rail-result-line" data-route="${i}">${swatch(railColorInfo(g.features[0]).color)}<strong>${esc(g.label)}</strong><small>${esc([...g.ops].join(' · '))}</small></button>`).join('')+'<span id="emptyRoutes" '+(groups.length?'hidden':'')+'>没有匹配线路</span>';
+  const locked=!canSelect();
+  list.innerHTML=(locked?'<small class="route-lock">清除线路筛选和 Pass 后可查看单线简介。</small>':'')+'<input type="search" id="routeQuery" placeholder="搜索线路 / 运营方" aria-label="搜索匹配线路">'+groups.map((g,i)=>`<button class="rail-result-line" data-route="${i}" data-line="${esc(g.id)}" ${locked?'disabled':''}>${swatch(railColorInfo(g.features[0]).color)}<strong>${esc(g.label)}</strong><small>${esc([...g.ops].join(' · '))}</small></button>`).join('')+'<span id="emptyRoutes" '+(groups.length?'hidden':'')+'>没有匹配线路</span>';
   $('routeQuery').oninput=e=>{
    let count=0;
    for(const row of list.querySelectorAll('button')){row.hidden=!normalize(row.textContent).includes(normalize(e.target.value));if(!row.hidden)count++;}
    $('emptyRoutes').hidden=count>0;
   };
+  if(query){$('routeQuery').value=query;$('routeQuery').dispatchEvent(new Event('input'));}
+  if(editing)$('routeQuery').focus({preventScroll:true});
+  list.scrollTop=offset;
  }
  list.onclick=e=>{
   const row=e.target.closest('[data-route]');if(!row)return;
@@ -161,7 +198,7 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
   input.disabled=false;
  }
  function historyItems(){
-  try{return JSON.parse(localStorage.getItem('jprail-search')||'[]');}catch{return [];}
+  try{const items=JSON.parse(localStorage.getItem('jprail-search'));return Array.isArray(items)?items.filter(s=>typeof s==='string').slice(0,5):[];}catch{return [];}
  }
  function close(){results.replaceChildren();cursor=-1;choices=[];input.setAttribute('aria-expanded','false');}
  function search(){
@@ -182,12 +219,13 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
    for(const {stop:s,index,stops} of stations.slice(0,7)){
     const routes=[...new Set(stops.map(t=>lookup.get(key(t))).filter(Boolean).map(label))];
     choices.push({title:s[0],subtitle:routes.slice(0,3).join(' / ')+(routes.length>3?' 等 '+routes.length+' 线':''),index,run:()=>{
-     camera.setView(position(s),13);removeMarker();
-     marker=L.circleMarker(position(s),{radius:7,color:'#193c3f',fillColor:'#fffefa',fillOpacity:1,weight:2,interactive:false}).addTo(map);
+     if(state.isolated&&!state.stationPool.some(t=>t[0]===s[0]&&near(t,s)))clearFocus();
+     goToMap();camera.setView(position(s),13);removeMarker();
+     if(!state.annotationStations.some(p=>p.companyJunction&&p.name===s[0]&&near(s,p.station)))marker=L.circleMarker(position(s),{radius:7,color:'#193c3f',fillColor:'#fffefa',fillOpacity:1,weight:2,interactive:false}).addTo(map);
      stationCard(s);
     }});
    }
-   const lines=groups.filter(g=>normalize(g.label+' '+label(g.features[0])).includes(q)).sort((a,b)=>Number(normalize(b.label)===q)-Number(normalize(a.label)===q));
+   const lines=(canSelect()?groups:[]).filter(g=>normalize(g.label+' '+label(g.features[0])).includes(q)).sort((a,b)=>Number(normalize(b.label)===q)-Number(normalize(a.label)===q));
    for(const g of lines.slice(0,5))choices.push({title:g.label,subtitle:'线路 · '+[...g.ops].join(' / '),run:()=>focus(g)});
    for(const op of operatorPicker.operators.filter(op=>normalize(op+(JR_OPERATORS[op]||subways.operatorLabels.get(op)||'')).includes(q)).slice(0,4)){
     choices.push({title:JR_OPERATORS[op]||subways.operatorLabels.get(op)||op,subtitle:'运营方 · 切换至线路浏览',run:()=>{
@@ -203,13 +241,13 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
   const b=e.target.closest('[data-choice]');if(!b)return;
   const item=choices[Number(b.dataset.choice)];close();
   try{localStorage.setItem('jprail-search',JSON.stringify([...new Set([item.title,...historyItems()])].slice(0,5)));}catch{}
-  input.value=item.title;item.run();
+  input.value=item.title;input.blur();item.run();
  };
  input.disabled=true;input.setAttribute('aria-controls','stationResults');
- input.oninput=search;input.onfocus=search;
+ input.oninput=search;input.onfocus=search;input.onclick=()=>{if(!choices.length)search();};
  input.onkeydown=e=>{
   if(e.isComposing)return;
-  if(e.key==='Escape'){input.value='';close();removeMarker();map.closePopup();return;}
+  if(e.key==='Escape'){e.preventDefault();input.value='';close();closeCard();map.closePopup();return;}
   if(!choices.length)return;
   if(e.key==='Enter'){e.preventDefault();results.children[Math.max(cursor,0)].click();}
   else if(['ArrowUp','ArrowDown'].includes(e.key)){
@@ -219,8 +257,10 @@ export function createExplorer({map,camera,state,subways,railColors,routeFilters
   }
  };
  document.addEventListener('pointerdown',e=>{if(!e.target.closest('.station-search'))close();});
- function restore(params){
-  const group=groups.find(g=>g.id===params.get('focus'));if(group)focus(group,false,params.get('only')==='1');
+ function restore(params,hasView){
+  const value=params.get('focus');
+  const group=groups.find(g=>g.id===value||g.features.some(f=>track(f)===value));
+  if(group)focus(group,!hasView);
  }
- return {directory,indexStations,reset,repaint,focused,restore};
+ return {directory,indexStations,reset,repaint,focused,restore,closeCard,clearFocus,pinCard,activeGroup,fitActive};
 }

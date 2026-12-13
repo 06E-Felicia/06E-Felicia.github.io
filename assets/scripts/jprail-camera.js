@@ -77,7 +77,19 @@ export function createCamera(map) {
   if(delta){event.preventDefault();event.stopImmediatePropagation();zoomBy(delta);}
  }
  el.addEventListener('keydown',key,true);
- const dblclick=event=>{zoomBy(event.originalEvent.shiftKey?-.25:.25,map.mouseEventToContainerPoint(event.originalEvent));};
+ // Some touch browsers deliver a double-click across two map taps even
+ // when a user pressed a separate panel button in between.
+ let lastOnMap=false,consecutive=false;
+ const trackPress=e=>{
+  if(!e.isPrimary)return;
+  const onMap=el.contains(e.target)&&!blocked(e);
+  consecutive=lastOnMap&&onMap;lastOnMap=onMap;
+ };
+ document.addEventListener('pointerdown',trackPress,true);
+ const dblclick=event=>{
+  if(window.PointerEvent&&!consecutive)return;
+  zoomBy(event.originalEvent.shiftKey?-.25:.25,map.mouseEventToContainerPoint(event.originalEvent));
+ };
  map.doubleClickZoom.disable();map.on('dblclick',dblclick);
  // A drag, pinch or programmatic view change takes ownership immediately.
  const external=()=>{if(!ownMove)finish();};
@@ -94,7 +106,7 @@ export function createCamera(map) {
   }
  });
  const buttons=new Buttons().addTo(map);
- map.once('unload',()=>{finish();el.removeEventListener('wheel',wheel);el.removeEventListener('gesturestart',gestureStart);el.removeEventListener('gesturechange',gestureChange);el.removeEventListener('gestureend',gestureEnd);el.removeEventListener('keydown',key,true);map.off('dblclick',dblclick);map.off('dragstart zoomstart',external);buttons.remove();});
+ map.once('unload',()=>{finish();document.removeEventListener('pointerdown',trackPress,true);el.removeEventListener('wheel',wheel);el.removeEventListener('gesturestart',gestureStart);el.removeEventListener('gesturechange',gestureChange);el.removeEventListener('gestureend',gestureEnd);el.removeEventListener('keydown',key,true);map.off('dblclick',dblclick);map.off('dragstart zoomstart',external);buttons.remove();});
  const apply=view=>{finish();view();target=map.getZoom();};
  return {
   fitBounds:(bounds,options={})=>apply(()=>map.fitBounds(bounds,{...options,animate:false})),

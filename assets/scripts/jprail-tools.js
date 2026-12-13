@@ -1,13 +1,13 @@
 const $=id=>document.getElementById(id);
 const mobile=matchMedia('(max-width:960px)');
-export function setupTools({map,camera,streets,home,fit,refresh,redraw,toast}){
+export function setupTools({map,camera,streets,home,fit,closeCard,refresh,redraw,toast}){
  const workspace=document.querySelector('.workspace'),catalog=document.querySelector('.catalog');
  const snapshot=()=>({center:map.getCenter(),zoom:map.getZoom()});
- let current=snapshot(),restoring=false;
+ let current=snapshot(),restoring=false,started=false;
  const stack=[];
  function remember(){
   const next=snapshot();
-  if(!restoring&&(current.zoom!==next.zoom||map.project(current.center).distanceTo(map.project(next.center))>2)){
+  if(started&&!restoring&&(current.zoom!==next.zoom||map.project(current.center).distanceTo(map.project(next.center))>2)){
    stack.push(current);if(stack.length>24)stack.shift();
   }
   current=next;$('previousView').disabled=!stack.length;
@@ -15,13 +15,17 @@ export function setupTools({map,camera,streets,home,fit,refresh,redraw,toast}){
  map.on('moveend',remember);
  $('previousView').onclick=()=>{
   const last=stack.pop();if(!last)return;
-  restoring=true;camera.setView(last.center,last.zoom);remember();restoring=false;
+  restoring=true;
+  try{camera.setView(last.center,last.zoom);remember();}finally{restoring=false;}
  };
  $('homeView').onclick=()=>{map.closePopup();home();};$('fitView').onclick=fit;
  L.control.scale({imperial:false,maxWidth:85}).addTo(map);
  function resize(change){
-  const before=snapshot();change();map.invalidateSize({pan:true,animate:false});
-  camera.setView(before.center,before.zoom,undefined,{reset:true});redraw();
+  restoring=true;
+  try{
+   const before=snapshot();change();map.invalidateSize({pan:true,animate:false});
+   camera.setView(before.center,before.zoom,undefined,{reset:true});redraw();
+  }finally{restoring=false;}
  }
  const expandCatalog=$('expandCatalog');
  expandCatalog.onclick=()=>{
@@ -40,13 +44,14 @@ export function setupTools({map,camera,streets,home,fit,refresh,redraw,toast}){
   $('filterToggle').setAttribute('aria-expanded',open);
   workspace.classList.toggle('filters-closed',!open);
  }
- $('filterToggle').onclick=()=>toggleFilters(workspace.classList.contains('filters-closed'));
+ $('filterToggle').onclick=()=>resize(()=>toggleFilters(workspace.classList.contains('filters-closed')));
  mobile.addEventListener('change',()=>{workspace.classList.remove('no-catalog');$('catalogToggle').setAttribute('aria-expanded','true');toggleFilters(true);});
  $('fullMap').onclick=()=>resize(()=>{
   const full=document.body.classList.toggle('atlas-full');
   $('fullMap').setAttribute('aria-pressed',full);$('fullMap').textContent=full?'退出':'全屏';
  });
  const layers=open=>{
+  if(open){closeCard();legend.open=false;}
   $('layerPanel').hidden=!open;$('layerToggle').setAttribute('aria-expanded',open);redraw();
  };
  $('layerToggle').onclick=()=>layers($('layerPanel').hidden);
@@ -69,17 +74,24 @@ export function setupTools({map,camera,streets,home,fit,refresh,redraw,toast}){
   catch{prompt('复制当前地图链接',url.href);}
  };
  const results=$('railResults').parentElement,legend=document.querySelector('.rail-legend');
+ legend.addEventListener('toggle',()=>{
+  if(legend.open){closeCard();layers(false);}
+ });
  document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('#mapInfo')&&!$('mapInfo').hidden)closeCard();
   if(!e.target.closest('#layerPanel,#layerToggle')&&!$('layerPanel').hidden)layers(false);
   if(!results.contains(e.target))results.open=false;
   if(!legend.contains(e.target))legend.open=false;
  });
  document.addEventListener('keydown',e=>{
-  if(e.key!=='Escape'||$('aboutDialog').open)return;
+  if(e.key!=='Escape'||$('aboutDialog').open||!$('mapInfo').hidden||e.defaultPrevented)return;
   if(!$('layerPanel').hidden){layers(false);$('layerToggle').focus();}
   else if(results.open||legend.open)results.open=legend.open=false;
   else if(document.body.classList.contains('atlas-full'))$('fullMap').click();
  });
+ return {startHistory(){
+  current=snapshot();stack.length=0;$('previousView').disabled=true;started=true;
+ }};
 }
 export function restoreTools(params,camera){
  for(const key of ['baseMode','densityMode','contextMode']){
@@ -89,5 +101,9 @@ export function restoreTools(params,camera){
  if(params.get('facilities')==='1'&&!$('infrastructure').disabled)$('infrastructure').click();
  $('showLineNames').checked=params.get('names')!=='0';
  const [lat,lon,z]=(params.get('view')||'').split(',').map(Number);
- if(lat>=22&&lat<=49&&lon>=119&&lon<=156.3&&z>=4&&z<=18)camera.setView([lat,lon],z);
+ if(lat>=22&&lat<=49&&lon>=119&&lon<=156.3&&z>=4&&z<=18){
+  camera.setView([lat,lon],z);
+  return true;
+ }
+ return false;
 }
